@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect } from "react";
-import { View, Text, TextInput, TouchableOpacity, KeyboardAvoidingView, Platform, ImageBackground, Dimensions } from "react-native";
+import { View, Text, TextInput, TouchableOpacity, KeyboardAvoidingView, Platform, ImageBackground, Dimensions, Alert } from "react-native";
 import { useRouter, useLocalSearchParams } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { ArrowLeft, RefreshCw } from "lucide-react-native";
@@ -85,6 +85,7 @@ export default function OTPScreen() {
       router.replace("/profile-setup");
     } catch (err) {
       console.error("OTP verification failed:", err);
+      Alert.alert("Wrong OTP","Invalid OTP please check")
     } finally {
       setLoading(false);
     }

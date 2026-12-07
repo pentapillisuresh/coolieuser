@@ -1,12 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import {
-  View,
-  Text,
-  StyleSheet,
-  ActivityIndicator,
-  TouchableOpacity,
-  StatusBar,
-} from 'react-native';
+import {View,Text,StyleSheet,ActivityIndicator,TouchableOpacity,StatusBar} from 'react-native';
 import MapView, { Marker, Polyline, PROVIDER_GOOGLE } from 'react-native-maps';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -131,7 +124,7 @@ export default function LiveTrackingScreen() {
         {loading || !workerLoc ? (
           <View style={{ alignItems: 'center', paddingVertical: 20 }}>
             <ActivityIndicator size="large" color="#17381B" />
-            <Text style={styles.waitingText}>Waiting for worker location...</Text>
+            <Text style={styles.waitingText}>Waiting for worker locations...</Text>
           </View>
         ) : (
           <>

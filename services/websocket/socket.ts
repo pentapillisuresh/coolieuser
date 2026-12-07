@@ -1,303 +1,370 @@
-// src/services/websocket/socket.ts
-import Constants from "expo-constants";
-import { Platform } from "react-native";
+
+import { getToken } from "@/utils/storage";
 import { io, Socket } from "socket.io-client";
-import { getToken } from "../../src/utils/storage";
 
-// ─── Resolve socket URL ─────────────────────────────────────────────
-// socket.io-client needs an HTTP(S) URL — it performs the WS upgrade
-// itself. Passing ws:// makes the client treat the socket as raw WS and
-// the /socket.io handshake never runs → "websocket error".
-const RAW_URL = "https://api.coolieglobal.com";
-// const RAW_URL = "http://192.168.0.5:3000";
-    
-const socketUrl = RAW_URL.replace(/\/$/, "");
+// --------------------------------------------------
+// SOCKET CONFIGURATION
+// --------------------------------------------------
 
-console.log("🔌 Socket URL:", socketUrl);
+const SOCKET_URL =
+  process.env.EXPO_PUBLIC_SOCKET_URL ||
+  "https://api.coolieglobal.com";
 
-// ─── Event map (matches backend src/socket.js) ──────────────────────
-export type SocketEventMap = {
-  // client → server
-  "join-booking": { bookingId: number };
-  "leave-booking": { bookingId: number };
-  "update-user-location": { bookingId: number; latitude: number; longitude: number };
-  "update-worker-location": {
-    bookingId: number;
-    latitude: number;
-    longitude: number;
-    speed?: number;
-    heading?: number;
-  };
-  "update-train": {
-    bookingId: number;
-    trainStatus?: string;
-    coachNumber?: string;
-    estimatedArrival?: string;
-  };
-  "job-status-change": { bookingId: number; status: string; otp?: string };
-  "chat-message": { bookingId: number; message: string };
+const SOCKET_OPTIONS = {
+  transports: ["websocket", "polling"] as ("websocket" | "polling")[],
+  reconnection: true,
+  reconnectionAttempts: Infinity,
+  reconnectionDelay: 1000,
+  reconnectionDelayMax: 8000,
+  timeout: 20000,
+  autoConnect: false,
+};
 
-  // server → client
-  "joined-booking": { bookingId: number; success: boolean };
-  "join-error": { bookingId: number; error: string; message?: string };
-  "worker-location": {
+// --------------------------------------------------
+// TYPES
+// --------------------------------------------------
+
+export type JobStatus =
+  | "assigned"
+  | "accepted"
+  | "on-the-way"
+  | "arrived"
+  | "in-progress"
+  | "completed";
+
+export interface WorkerLocation {
+  bookingId: number;
+  workerId: number;
+  latitude: number;
+  longitude: number;
+  speed?: number;
+  heading?: number;
+  timestamp: string;
+}
+
+export interface updateUserLocation {
+  bookingId: number;
+  latitude: number;
+  longitude: number;
+}
+
+export interface workerLocationUpdate {
+  bookingId: number;
+  latitude: number;
+  longitude: number;
+  speed?: number;
+  heading?: number;
+}
+
+export interface UserLocation {
+  bookingId: number;
+  latitude: number;
+  longitude: number;
+  timestamp: string;
+}
+
+export interface jobStatusChange {
+  bookingId: number;
+  status: string;
+  otp: string;
+}
+
+export interface JobStatusUpdate {
+  bookingId: number;
+  jobStatus: JobStatus;
+  bookingStatus: string;
+  message: string;
+  timestamp?: string;
+}
+
+export interface NewJobAssigned {
+  bookingId: number;
+  jobData: any;
+  message: string;
+}
+
+export interface SocketEvents {
+  "joined-booking": {
     bookingId: number;
-    workerId: number;
-    latitude: number;
-    longitude: number;
-    speed?: number;
-    heading?: number;
-    timestamp: string;
+    success: boolean;
   };
-  "user-location": {
+
+  "join-error": {
     bookingId: number;
-    latitude: number;
-    longitude: number;
-    timestamp: string;
+    error: string;
+    message?: string;
   };
+
+  "worker-location": WorkerLocation;
+
+  "update-user-location": updateUserLocation;
+
+  "worker-location-update": workerLocationUpdate;
+
+  "user-location": UserLocation;
+
+  "job-status-change": jobStatusChange;
+
+  "job-status-update": JobStatusUpdate;
+
+  "new-job-assigned": NewJobAssigned;
+
+  "job-status-updated": {
+    bookingId: number;
+    status: string;
+    message: string;
+  };
+
   "train-update": {
     bookingId: number;
     trainStatus?: string;
     coachNumber?: string;
     estimatedArrival?: string;
   };
-  "new-job-assigned": { bookingId: number; jobData: any; message: string };
-  "job-status-update": { bookingId: number; status: string; message: string };
-  // helper emit (emitToUser) — kept for parity
-  "job-status-updated": { bookingId: number; status: string; message: string };
-  // backend emits this via socket.emit('error', { message })
-  error: { message: string };
-};
+
+  "update-train": {
+    bookingId: number;
+    data: {
+      trainStatus?: string;
+      coachNumber?: string;
+      estimatedArrival?: string;
+    }
+  };
+
+  "chat-message": {
+    bookingId: number;
+    message: string;
+    senderId: number;
+    senderType: string;
+    timestamp: string;
+  };
+
+  "error": {
+    message: string;
+  };
+}
+
+type SocketListener<T> = (data: T) => void;
+
+type ConnectionListener = (connected: boolean) => void;
+
+// --------------------------------------------------
+// SOCKET SERVICE
+// --------------------------------------------------
 
 class SocketService {
   private socket: Socket | null = null;
-  private listeners: Map<string, Set<(data: any) => void>> = new Map();
-  private connectPromise: Promise<void> | null = null;
-  private eventsRegistered = false;
-  private joinedBookings: Set<number> = new Set();
 
-  /**
-   * Connect and resolve when the socket is actually connected.
-   * Safe to call concurrently.
-   */
+  private connecting: Promise<void> | null = null;
+
+  private listeners = new Map<
+    string,
+    Set<SocketListener<any>>
+  >();
+
+  private connectionListeners = new Set<ConnectionListener>();
+
+  // Booking rooms that should survive reconnects.
+  private desiredRooms = new Set<number>();
+
+  private joinedRooms = new Set<number>();
+
+  private generation = 0;
+
+  private authToken: string | null = null;
+
+  // ------------------------------------------------
+  // CONNECTION
+  // ------------------------------------------------
+
   async connect(): Promise<void> {
-    if (this.socket?.connected) return;
-    if (this.connectPromise) return this.connectPromise;
-
-    const token = await getToken();
-    if (!token) {
-      console.warn("⚠️ No auth token. Socket connection skipped.");
+    if (this.socket?.connected) {
       return;
     }
 
-    this.connectPromise = new Promise<void>((resolve, reject) => {
-      console.log("🔌 Connecting to socket:", socketUrl);
+    if (this.connecting) {
+      return this.connecting;
+    }
 
-      const socket = io(socketUrl, {
+    const generation = this.generation;
+
+    const promise = this.createConnection(generation);
+
+    this.connecting = promise;
+
+    try {
+      await promise;
+    } finally {
+      if (generation === this.generation) {
+        this.connecting = null;
+      }
+    }
+  }
+
+  private async createConnection(
+    generation: number
+  ): Promise<void> {
+    try {
+      const token = await getToken();
+
+      if (generation !== this.generation) {
+        return;
+      }
+
+      if (!token) {
+        throw new Error("Authentication token not found");
+      }
+
+      this.authToken = token;
+
+      const socket = io(SOCKET_URL, {
+        ...SOCKET_OPTIONS,
         auth: { token },
-        // RN: websocket-only avoids long-polling quirks behind NAT
-        transports: ["websocket"],
-        reconnection: true,
-        reconnectionAttempts: 10,
-        reconnectionDelay: 1000,
-        reconnectionDelayMax: 8000,
-        timeout: 20000,
-        forceNew: false,
       });
 
       this.socket = socket;
 
-      let settled = false;
+      this.registerApplicationListeners(socket);
 
-      const onConnect = () => {
-        console.log("✅ SOCKET CONNECTED:", socket.id);
-        settled = true;
+      this.registerLifecycleListeners(socket);
 
-        // register lifecycle listeners exactly once
-        this.registerSocketEvents();
+      await new Promise<void>((resolve, reject) => {
+        const onConnect = () => {
+          cleanup();
+          resolve();
+        };
 
-        // re-attach any user event listeners that were registered before connect
-        this.listeners.forEach((cbs, event) => {
-          cbs.forEach((cb) => socket.on(event, cb as any));
-        });
+        const onError = (error: Error) => {
+          cleanup();
+          reject(error);
+        };
 
-        // auto-rejoin tracked rooms
-        this.joinedBookings.forEach((bookingId) => {
-          console.log(`🔁 Auto-rejoining booking ${bookingId}`);
-          socket.emit("join-booking", { bookingId });
-        });
+        const cleanup = () => {
+          socket.off("connect", onConnect);
+          socket.off("connect_error", onError);
+        };
 
-        resolve();
-      };
+        socket.once("connect", onConnect);
+        socket.once("connect_error", onError);
 
-      const onConnectError = (err: any) => {
-        console.error("❌ SOCKET CONNECT ERROR:", err?.message);
-        // Only fail the pending promise on the very first attempt.
-        // Subsequent failures are handled by the reconnection manager.
-        if (!settled) {
-          settled = true;
-          this.connectPromise = null;
-          reject(err);
-        }
-      };
+        socket.connect();
+      });
 
-      socket.once("connect", onConnect);
-      socket.once("connect_error", onConnectError);
-    });
+      if (generation !== this.generation) {
+        socket.disconnect();
+        return;
+      }
 
-    return this.connectPromise;
-  }
+      console.log("SOCKET CONNECTED:", socket.id);
 
-  /** Register manager-level events exactly once per socket instance. */
-  private registerSocketEvents(): void {
-    if (!this.socket || this.eventsRegistered) return;
-    this.eventsRegistered = true;
+    } catch (error) {
+      console.warn("SOCKET CONNECTION FAILED:", error);
 
-    this.socket.on("disconnect", (reason) => {
-      console.log("🔌 Socket disconnected. Reason:", reason);
-    });
+      // Clean up failed initial connection.
+      if (generation === this.generation) {
+        const failedSocket = this.socket;
 
-    this.socket.io.on("reconnect_attempt", (attempt) => {
-      console.log(`🔄 Reconnect attempt #${attempt}`);
-    });
+        this.socket = null;
+        this.joinedRooms.clear();
 
-    this.socket.io.on("reconnect", (attempt) => {
-      console.log(`✅ Reconnected after ${attempt} attempt(s)`);
-      // re-emit join for tracked bookings
-      this.joinedBookings.forEach((bookingId) =>
-        this.socket?.emit("join-booking", { bookingId })
-      );
-    });
+        failedSocket?.removeAllListeners();
+        failedSocket?.disconnect();
 
-    this.socket.io.on("reconnect_failed", () => {
-      console.error("❌ Reconnection failed");
-    });
-  }
+        this.notifyConnectionChange();
+      }
 
-  disconnect(): void {
-    if (!this.socket) return;
-    this.socket.removeAllListeners();
-    this.socket.disconnect();
-    this.socket = null;
-    this.connectPromise = null;
-    this.eventsRegistered = false;
-    this.joinedBookings.clear();
-  }
-
-  // ─── Room management ──────────────────────────────────────────────
-
-  async joinBooking(bookingId: number): Promise<void> {
-    this.joinedBookings.add(bookingId);
-    try {
-      await this.connect();
-    } catch {
-      console.warn("⚠️ Cannot join booking. Socket not connected.");
-      return;
+      throw error;
     }
-    if (!this.socket?.connected) return;
-    console.log(`📡 Joining booking ${bookingId}`);
-    this.socket.emit("join-booking", { bookingId });
   }
 
-  async leaveBooking(bookingId: number): Promise<void> {
-    this.joinedBookings.delete(bookingId);
-    if (!this.socket?.connected) return;
-    console.log(`📡 Leaving booking ${bookingId}`);
-    this.socket.emit("leave-booking", { bookingId });
-  }
+  // ------------------------------------------------
+  // LIFECYCLE LISTENERS
+  // ------------------------------------------------
 
-  // ─── Emit helpers (all match backend handler names) ───────────────
+  private registerLifecycleListeners(socket: Socket): void {
+    socket.on("connect", () => {
+      console.log("SOCKET CONNECTED:", socket.id);
 
-  async updateUserLocation(
-    bookingId: number,
-    latitude: number,
-    longitude: number
-  ): Promise<void> {
-    await this.connect();
-    if (!this.socket?.connected) return;
-    this.socket.emit("update-user-location", { bookingId, latitude, longitude });
-  }
+      this.joinedRooms.clear();
 
-  async updateWorkerLocation(
-    bookingId: number,
-    latitude: number,
-    longitude: number,
-    speed?: number,
-    heading?: number
-  ): Promise<void> {
-    await this.connect();
-    if (!this.socket?.connected) return;
-    this.socket.emit("update-worker-location", {
-      bookingId,
-      latitude,
-      longitude,
-      speed,
-      heading,
+      this.notifyConnectionChange();
+
+      this.rejoinBookings();
+    });
+
+    socket.on("disconnect", (reason) => {
+      console.log("SOCKET DISCONNECTED:", reason);
+
+      this.joinedRooms.clear();
+
+      this.notifyConnectionChange();
+    });
+
+    socket.on("connect_error", (error) => {
+      console.warn("SOCKET CONNECT ERROR:", error.message);
+
+      this.notifyConnectionChange();
+    });
+
+    socket.io.on("reconnect_attempt", (attempt) => {
+      console.log("SOCKET RECONNECT ATTEMPT:", attempt);
+    });
+
+    socket.io.on("reconnect", (attempt) => {
+      console.log("SOCKET RECONNECTED:", attempt);
+    });
+
+    socket.io.on("reconnect_failed", () => {
+      console.warn("SOCKET RECONNECTION FAILED");
+    });
+
+    socket.on("joined-booking", (data) => {
+      if (data.success) {
+        this.joinedRooms.add(Number(data.bookingId));
+      }
+
+      console.log("BOOKING JOINED:", data);
+    });
+
+    socket.on("join-error", (data) => {
+      console.warn("BOOKING JOIN ERROR:", data);
     });
   }
 
-  async updateJobStatus(
-    bookingId: number,
-    status: string,
-    otp?: string
-  ): Promise<void> {
-    await this.connect();
-    if (!this.socket?.connected) return;
-    this.socket.emit("job-status-change", { bookingId, status, otp });
+  // ------------------------------------------------
+  // APPLICATION EVENT LISTENERS
+  // ------------------------------------------------
+
+  private registerApplicationListeners(socket: Socket): void {
+    this.listeners.forEach((callbacks, event) => {
+      callbacks.forEach((callback) => {
+        socket.on(event, callback);
+      });
+    });
   }
 
-  async updateTrain(
-    bookingId: number,
-    data: { trainStatus?: string; coachNumber?: string; estimatedArrival?: string }
-  ): Promise<void> {
-    await this.connect();
-    if (!this.socket?.connected) return;
-    this.socket.emit("update-train", { bookingId, ...data });
+  // ------------------------------------------------
+  // CONNECTION STATE
+  // ------------------------------------------------
+
+  private notifyConnectionChange(): void {
+    const connected = this.isConnected();
+
+    this.connectionListeners.forEach((callback) => {
+      callback(connected);
+    });
   }
 
-  /**
-   * Backend now derives senderId/senderType from socket.userId / socket.userRole,
-   * so callers no longer pass them.
-   */
-  async sendChatMessage(bookingId: number, message: string): Promise<void> {
-    await this.connect();
-    if (!this.socket?.connected) return;
-    this.socket.emit("chat-message", { bookingId, message });
-  }
-
-  // ─── Listener management ──────────────────────────────────────────
-
-  on<T extends keyof SocketEventMap>(
-    event: T,
-    callback: (data: SocketEventMap[T]) => void
+  onConnectionChange(
+    callback: ConnectionListener
   ): () => void {
-    const key = event as string;
-    if (!this.listeners.has(key)) this.listeners.set(key, new Set());
-    this.listeners.get(key)!.add(callback as any);
+    this.connectionListeners.add(callback);
 
-    // If socket already exists, attach now; otherwise connect() will attach
-    this.socket?.on(key, callback as any);
+    callback(this.isConnected());
 
     return () => {
-      this.socket?.off(key, callback as any);
-      const set = this.listeners.get(key);
-      set?.delete(callback as any);
-      if (set && set.size === 0) this.listeners.delete(key);
+      this.connectionListeners.delete(callback);
     };
-  }
-
-  off<T extends keyof SocketEventMap>(
-    event: T,
-    callback?: (data: SocketEventMap[T]) => void
-  ): void {
-    const key = event as string;
-    if (callback) {
-      this.socket?.off(key, callback as any);
-      this.listeners.get(key)?.delete(callback as any);
-      return;
-    }
-    this.socket?.removeAllListeners(key);
-    this.listeners.delete(key);
   }
 
   isConnected(): boolean {
@@ -307,6 +374,352 @@ class SocketService {
   getSocketId(): string | undefined {
     return this.socket?.id;
   }
+
+  getSocket(): Socket | null {
+    return this.socket;
+  }
+
+  // ------------------------------------------------
+  // RECONNECT BOOKING ROOMS
+  // ------------------------------------------------
+
+  private rejoinBookings(): void {
+    if (!this.socket?.connected) return;
+
+    this.desiredRooms.forEach((bookingId) => {
+      this.socket?.emit("join-booking", {
+        bookingId,
+      });
+    });
+  }
+
+  // ------------------------------------------------
+  // BOOKING ROOM MANAGEMENT
+  // ------------------------------------------------
+
+  async joinBooking(bookingId: number): Promise<boolean> {
+    const id = Number(bookingId);
+
+    if (!Number.isInteger(id) || id <= 0) {
+      console.warn("Invalid booking ID");
+      return false;
+    }
+
+    this.desiredRooms.add(id);
+
+    try {
+      await this.connect();
+
+      if (!this.socket?.connected) {
+        return false;
+      }
+
+      if (!this.joinedRooms.has(id)) {
+        this.socket.emit("join-booking", {
+          bookingId: id,
+        });
+      }
+
+      return true;
+
+    } catch (error) {
+      console.warn("JOIN BOOKING FAILED:", error);
+      return false;
+    }
+  }
+
+  leaveBooking(bookingId: number): void {
+    const id = Number(bookingId);
+
+    this.desiredRooms.delete(id);
+    this.joinedRooms.delete(id);
+
+    if (!this.socket?.connected) return;
+
+    this.socket.emit("leave-booking", {
+      bookingId: id,
+    });
+  }
+
+  // ------------------------------------------------
+  // GENERIC EMIT
+  // ------------------------------------------------
+
+  async emit<K extends keyof SocketEvents>(
+    event: K,
+    data: any
+  ): Promise<boolean> {
+    try {
+      await this.connect();
+
+      if (!this.socket?.connected) {
+        console.warn("SOCKET NOT CONNECTED:", event);
+        return false;
+      }
+
+      this.socket.emit(event as string, data);
+
+      return true;
+
+    } catch (error) {
+      console.warn("SOCKET EMIT ERROR:", event, error);
+      return false;
+    }
+  }
+
+  // ------------------------------------------------
+  // EMIT WITH SERVER ACKNOWLEDGEMENT
+  // Requires corresponding backend acknowledgement.
+  // ------------------------------------------------
+
+  async emitWithAck<T = any>(
+    event: string,
+    data: any,
+    timeout = 10000
+  ): Promise<T> {
+    await this.connect();
+
+    if (!this.socket?.connected) {
+      throw new Error("Socket is not connected");
+    }
+
+    return new Promise<T>((resolve, reject) => {
+      this.socket!
+        .timeout(timeout)
+        .emit(event, data, (error: Error | null, response: T) => {
+          if (error) {
+            reject(error);
+            return;
+          }
+
+          resolve(response);
+        });
+    });
+  }
+
+  // ------------------------------------------------
+  // WORKER LOCATION
+  // ------------------------------------------------
+
+  async updateWorkerLocation(
+    bookingId: number,
+    latitude: number,
+    longitude: number,
+    speed?: number,
+    heading?: number
+  ): Promise<boolean> {
+    if (
+      !Number.isFinite(latitude) ||
+      !Number.isFinite(longitude) ||
+      latitude < -90 ||
+      latitude > 90 ||
+      longitude < -180 ||
+      longitude > 180
+    ) {
+      return false;
+    }
+
+    return this.emit("worker-location-update", {
+      bookingId,
+      latitude,
+      longitude,
+      speed,
+      heading,
+    });
+  }
+
+  // ------------------------------------------------
+  // USER LOCATION
+  // ------------------------------------------------
+
+  async updateUserLocation(
+    bookingId: number,
+    latitude: number,
+    longitude: number
+  ): Promise<boolean> {
+    if (
+      !Number.isFinite(latitude) ||
+      !Number.isFinite(longitude) ||
+      latitude < -90 ||
+      latitude > 90 ||
+      longitude < -180 ||
+      longitude > 180
+    ) {
+      return false;
+    }
+
+    return this.emit("update-user-location", {
+      bookingId,
+      latitude,
+      longitude,
+    });
+  }
+
+  // ------------------------------------------------
+  // JOB STATUS
+  // ------------------------------------------------
+
+  async updateJobStatus(
+    bookingId: number,
+    status: JobStatus | "started",
+    otp?: string
+  ): Promise<boolean> {
+    return this.emit("job-status-change", {
+      bookingId,
+      status,
+      ...(otp ? { otp } : {}),
+    });
+  }
+
+  // ------------------------------------------------
+  // TRAIN UPDATE
+  // ------------------------------------------------
+
+  async updateTrain(
+    bookingId: number,
+    data: {
+      trainStatus?: string;
+      coachNumber?: string;
+      estimatedArrival?: string;
+    }
+  ): Promise<boolean> {
+    return this.emit("update-train", {
+      bookingId,
+      ...data,
+    });
+  }
+
+  // ------------------------------------------------
+  // CHAT
+  // ------------------------------------------------
+
+  async sendChatMessage(
+    bookingId: number,
+    message: string
+  ): Promise<boolean> {
+    if (!message?.trim()) return false;
+
+    return this.emit("chat-message", {
+      bookingId,
+      message: message.trim(),
+    });
+  }
+
+  // ------------------------------------------------
+  // LISTENER MANAGEMENT
+  // ------------------------------------------------
+
+  on<K extends keyof SocketEvents>(
+    event: K,
+    callback: SocketListener<SocketEvents[K]>
+  ): () => void {
+    const key = event as string;
+
+    if (!this.listeners.has(key)) {
+      this.listeners.set(key, new Set());
+    }
+
+    const callbacks = this.listeners.get(key)!;
+
+    callbacks.add(callback);
+
+    this.socket?.on(key, callback);
+
+    return () => {
+      this.socket?.off(key, callback);
+
+      callbacks.delete(callback);
+
+      if (callbacks.size === 0) {
+        this.listeners.delete(key);
+      }
+    };
+  }
+
+  off<K extends keyof SocketEvents>(
+    event: K,
+    callback?: SocketListener<SocketEvents[K]>
+  ): void {
+    const key = event as string;
+
+    if (callback) {
+      this.socket?.off(key, callback);
+
+      const callbacks = this.listeners.get(key);
+
+      callbacks?.delete(callback);
+
+      if (callbacks?.size === 0) {
+        this.listeners.delete(key);
+      }
+
+      return;
+    }
+
+    const callbacks = this.listeners.get(key);
+
+    callbacks?.forEach((cb) => {
+      this.socket?.off(key, cb);
+    });
+
+    this.listeners.delete(key);
+  }
+
+  // ------------------------------------------------
+  // DISCONNECT / LOGOUT
+  // ------------------------------------------------
+
+  disconnect(): void {
+    this.generation++;
+
+    const socket = this.socket;
+
+    this.socket = null;
+
+    this.connecting = null;
+
+    this.authToken = null;
+
+    this.desiredRooms.clear();
+
+    this.joinedRooms.clear();
+
+    if (socket) {
+      socket.removeAllListeners();
+      socket.disconnect();
+    }
+
+    this.notifyConnectionChange();
+  }
+
+  // ------------------------------------------------
+  // AUTH TOKEN REFRESH
+  // ------------------------------------------------
+
+  async refreshAuthentication(): Promise<void> {
+    const token = await getToken();
+
+    if (!token) {
+      this.disconnect();
+      return;
+    }
+
+    if (token === this.authToken && this.socket) {
+      return;
+    }
+
+    const rooms = new Set(this.desiredRooms);
+
+    this.disconnect();
+
+    rooms.forEach((id) => this.desiredRooms.add(id));
+
+    await this.connect();
+  }
 }
+
+// --------------------------------------------------
+// SINGLETON INSTANCE
+// --------------------------------------------------
 
 export const socketService = new SocketService();

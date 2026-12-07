@@ -783,7 +783,7 @@ export default function ProfileScreen() {
             marginBottom: 32,
           }}
         >
-          COOLI User App v1.0.0 · Made with ❤️ in India
+          COOLIEUser App v1.0.0 · Made with ❤️ in India
         </Text>
       </ScrollView>
 
@@ -1053,10 +1053,10 @@ export default function ProfileScreen() {
         >
           {[
             "By using COOLI, you agree to provide accurate service details and pay for completed bookings promptly.",
-            "All workers on the platform are independent professionals. COOLI acts as a discovery and coordination platform only.",
+            "All workers on the platform are independent professionals. COOLIEacts as a discovery and coordination platform only.",
             "Cancellations made less than 2 hours before the scheduled time may attract a cancellation fee.",
             "Disputes must be raised through the in-app Support section within 24 hours of service completion.",
-            "COOLI reserves the right to suspend accounts for misuse, abuse, or fraudulent activity.",
+            "COOLIEreserves the right to suspend accounts for misuse, abuse, or fraudulent activity.",
           ].map((t, i) => (
             <Text
               key={i}
@@ -1095,7 +1095,7 @@ export default function ProfileScreen() {
           {[
             "We collect your name, mobile number, email, and address to facilitate bookings and communication with service providers.",
             "Your live location is used only during an active booking to help the assigned worker locate you. It is never shared with third parties.",
-            "Payment information is processed by our gateway partner and is never stored on COOLI servers.",
+            "Payment information is processed by our gateway partner and is never stored on COOLIEservers.",
             "You can request deletion of your account and associated data anytime via Support.",
             "We may send service-related notifications and promotional offers. You can opt out from the Profile settings.",
           ].map((p, i) => (

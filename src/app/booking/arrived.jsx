@@ -1,12 +1,5 @@
 import { useState, useEffect } from "react";
-import {
-  View,
-  Text,
-  TouchableOpacity,
-  Alert,
-  StatusBar,
-  ActivityIndicator,
-} from "react-native";
+import { View, Text, TouchableOpacity, Alert, StatusBar, ActivityIndicator } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useRouter, useLocalSearchParams } from "expo-router";
 import Icon from "react-native-vector-icons/Feather";
@@ -21,8 +14,10 @@ export default function ArrivedScreen() {
   const [jobData, setJobData] = useState(null);
   const [worker, setWorker] = useState(null);
   const [loading, setLoading] = useState(true);
-
+  const [otpValue,setOtpValue]=useState(0)
+  const [isOtpReady,setIsOtpReady]=useState(true)
   // ─── Parse job data ─────────────────────────────────────────
+
   useEffect(() => {
     if (!params.jobData) {
       Alert.alert("Error", "Job data missing");
@@ -33,7 +28,6 @@ export default function ArrivedScreen() {
     try {
       const parsed = JSON.parse(params.jobData);
       setJobData(parsed);
-
       // Try to fetch full booking for worker details (optional)
       if (parsed.bookingId) {
         fetchWorkerDetails(parsed.bookingId);
@@ -45,7 +39,7 @@ export default function ArrivedScreen() {
       Alert.alert("Error", "Invalid job data");
       router.back();
     }
-  }, [params.jobData]);
+  }, [params.jobData,otpValue]);
 
   const fetchWorkerDetails = async (bookingId) => {
     try {
@@ -59,6 +53,9 @@ export default function ArrivedScreen() {
           rating: booking.Job.Worker.rating || 4.8,
           isVerified: booking.Job.Worker.isVerified,
         });
+        setOtpValue(booking?.Job?.confirmationOtp);
+        setIsOtpReady(!!otpValue);
+      
       }
     } catch (err) {
       console.warn("Failed to fetch worker details:", err);
@@ -98,8 +95,6 @@ export default function ArrivedScreen() {
 
   const workerName = worker?.name || "Your Worker";
   const workerInitial = workerName.charAt(0).toUpperCase();
-  const otpValue = jobData?.confirmationOtp;
-  const isOtpReady = !!otpValue;
 
   return (
     <View style={{ flex: 1, backgroundColor: "#F3F8EF" }}>

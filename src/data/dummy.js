@@ -1,4 +1,4 @@
-// ─── COOLI App – Complete Dummy Data (All 30 Screens) ──────────────────────
+// ─── COOLIEApp – Complete Dummy Data (All 30 Screens) ──────────────────────
 
 export const COLORS = {
   primary: "#1A3C8F",
@@ -1125,7 +1125,7 @@ export const FAQ = [
   {
     id: "f2",
     q: "Are the workers verified?",
-    a: "Yes! All COOLI workers undergo strict background verification including police verification and skill assessment.",
+    a: "Yes! All COOLIEworkers undergo strict background verification including police verification and skill assessment.",
   },
   {
     id: "f3",
@@ -1135,7 +1135,7 @@ export const FAQ = [
   {
     id: "f4",
     q: "What payment methods are accepted?",
-    a: "We accept UPI, Credit/Debit cards, Net Banking, COOLI Wallet, and Cash.",
+    a: "We accept UPI, Credit/Debit cards, Net Banking, COOLIEWallet, and Cash.",
   },
   {
     id: "f5",
@@ -1206,7 +1206,7 @@ export const PAYMENT_METHODS = [
   {
     id: "pm4",
     type: "wallet",
-    name: "COOLI Wallet",
+    name: "COOLIEWallet",
     detail: "Balance: ₹1,250",
     icon: "Wallet",
     default: false,

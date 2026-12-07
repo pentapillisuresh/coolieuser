@@ -56,6 +56,7 @@ export class DeviceErrorBoundaryWrapper extends React.Component<
     console.log("error:::",error)
     return { hasError: true, error, sentLogs: false };
   }
+  
   componentDidCatch(error: unknown, errorInfo: React.ErrorInfo): void {
     this.setState({ error });
     const logger = getTestFlightLogger();

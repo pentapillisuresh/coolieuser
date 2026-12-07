@@ -253,7 +253,7 @@ export default function WalletScreen() {
                   letterSpacing: 1,
                 }}
               >
-                COOLI WALLET BALANCE
+                COOLIEWALLET BALANCE
               </Text>
               <Icon3
                 name="wallet"

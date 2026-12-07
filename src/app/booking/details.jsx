@@ -438,7 +438,7 @@ export default function BookingDetailsScreen() {
         }
 
         setSavingAddress(true);
-        console.log("rrr::",manualAddress);
+
         const created = await createAddress({
           label: "Other",
           address: manualAddress.address,

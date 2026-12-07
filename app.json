@@ -20,6 +20,10 @@
       }
     },
     "android": {
+      "blockedPermissions": [
+        "android.permission.READ_MEDIA_IMAGES",
+        "android.permission.READ_MEDIA_VIDEO"
+      ],
       "config": {
         "googleMaps": {
           "apiKey": "AIzaSyC3MxW6PXeGxkCDCg-d4-_97hUEB8uS91w"

@@ -922,3 +922,85 @@ category: [
     "mobile": "9494127627"
 }
 }
+//location
+[
+{
+    "city": "Gudepuvalasa",
+    "country": "India",
+    "district": "Bhogapuram Mandal",
+    "formattedAddress": "Alluri Sitarama Raju International Airport (VTZ), Airport, Kancheru Rd, Bhogapuram Mandal, Gudepuvalasa, Andhra Pradesh 535216, India",
+    "isoCountryCode": "IN",
+    "name": "Alluri Sitarama Raju International Airport",
+    "postalCode": "535216",
+    "region": "Andhra Pradesh",
+    "street": "Kancheru Road",
+    "streetNumber": "Airport",
+    "subregion": null,
+    "timezone": null
+}
+]
+// job socket
+{
+"Worker": {
+    "User": {
+        "id": 63,
+        "mobile": "7780363127",
+        "name": "Rajitha"
+    },
+    "createdAt": "2026-12-02T05:26:32.000Z",
+    "description": "Electrician Ekecyujkgiivh",
+    "experience": 4,
+    "id": 10,
+    "isVerified": true,
+    "latitude": null,
+    "longitude": null,
+    "profession": "Electrician",
+    "rating": 0,
+    "schedule": [],
+    "status": "active",
+    "totalJobs": 0,
+    "updatedAt": "2026-12-02T19:08:58.000Z",
+    "userId": 63
+},
+"afterPhotos": [
+    "https://storage.googleapis.com/coolie_bucket/images/8c801476-2276-4a94-b4ac-2d486bd77710-1796367992708.webp",
+    "https://storage.googleapis.com/coolie_bucket/images/6a98f80a-a033-4998-888b-854df840e65b-1796368013577.webp"
+],
+"assignedAt": "2026-12-04T06:18:31.000Z",
+"beforePhotos": [
+    "https://storage.googleapis.com/coolie_bucket/images/4d3f4fa2-9a4d-4e7f-a77e-d87a8947acaf-1796367976998.webp",
+    "https://storage.googleapis.com/coolie_bucket/images/ccf07d47-f697-4a04-a77e-9479b01ddb43-1796368003566.webp"
+],
+"bookingId": 23,
+"completedAt": null,
+"completionOtp": "229974",
+"confirmationOtp": null,
+"createdAt": "2026-12-04T06:18:31.000Z",
+"deletedAt": null,
+"feedback": null,
+"id": 14,
+"notes": null,
+"otpExpiry": "2026-12-05T06:20:15.000Z",
+"rating": null,
+"startedAt": "2026-12-04T06:20:15.000Z",
+"status": "in-progress",
+"updatedAt": "2026-12-04T07:06:53.000Z",
+"userLatitude": 17.9749733,
+"userLongitude": 83.5054267,
+"workerId": 10,
+"workerLatitude": null,
+"workerLongitude": null
+} //
+
+
+MYAPP_UPLOAD_STORE_FILE=coolie.keystore
+MYAPP_UPLOAD_KEY_ALIAS=coolie
+MYAPP_UPLOAD_STORE_PASSWORD=Coolie@123
+MYAPP_UPLOAD_KEY_PASSWORD=Coolie@123
+
+release {
+    storeFile file(MYAPP_UPLOAD_STORE_FILE)
+    storePassword MYAPP_UPLOAD_STORE_PASSWORD
+    keyAlias MYAPP_UPLOAD_KEY_ALIAS
+    keyPassword MYAPP_UPLOAD_KEY_PASSWORD
+}

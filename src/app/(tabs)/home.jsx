@@ -147,7 +147,7 @@ const userDetails=await getUser();
     const getData = async () => {
       try {
         const userDetails = await SecureStore.getItemAsync("userData");
-console.log("rrr::",userDetails)
+
         if (userDetails) {
           setUserData(JSON.parse(userDetails));
         }
@@ -199,7 +199,7 @@ console.log("rrr::",userDetails)
   const fetchTopServices = async () => {
     try {
       const response = await getTopServices();
-      console.log("services::", response?.data)
+
       const servicesData = response?.data || []
       setTopServices(servicesData)
     } catch (error) {
@@ -221,7 +221,7 @@ console.log("rrr::",userDetails)
           })
         }
         activeOpacity={0.7}
-        style={{ alignItems: "center", width: (width - 40 - 24) / 4 }}
+        style={{ alignItems: "center", width: (width) / 4 }}
       >
         <View
           style={{
@@ -305,7 +305,7 @@ console.log("rrr::",userDetails)
                     }}
                   >
                     {currentLocation
-                      ? `${currentLocation?.city}, ${currentLocation?.country}`
+                      ? `${currentLocation?.city}, ${currentLocation?.state}`
                       : "Fetching location..."}
                   </Text>
                 </View>
@@ -404,7 +404,7 @@ console.log("rrr::",userDetails)
         <View
           style={{
             paddingHorizontal: 20,
-            marginTop: -26,
+            marginTop: -16,
           }}
         >
           <View
@@ -468,7 +468,7 @@ console.log("rrr::",userDetails)
                   source={{ uri: item.image }}
                   style={{
                     width: "100%",
-                    height: 180,
+                    height: 120,
                     borderRadius: 16,
                     resizeMode: "cover",
                   }}
@@ -564,7 +564,7 @@ console.log("rrr::",userDetails)
             }}
           >
             <Text style={{ fontSize: 18, fontWeight: "800", color: "#1F2937" }}>
-              Services
+              Category
             </Text>
             <TouchableOpacity
               onPress={() =>
@@ -591,7 +591,7 @@ console.log("rrr::",userDetails)
               columnGap: 8,
             }}
           >
-            {category?.slice(0, 8).map((cat) => (
+            {category?.map((cat) => (
               <CategoryIcon key={cat.id} cat={cat} />
             ))}
           </View>

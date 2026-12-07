@@ -15,7 +15,6 @@ export default function InProgressScreen() {
   const params = useLocalSearchParams();
 
   const rawJobData = params?.jobData;
-  
   let jobID;
   
   try {
@@ -27,7 +26,7 @@ export default function InProgressScreen() {
     console.error("jobData JSON parse error:", error);
     return;
   }  
-  const jobId = String(jobID?.Job?.id ?? "");
+  const jobId = String(jobID.id ?? "");
 
   const [job, setJob] = useState(null);
   const [worker, setWorker] = useState(null);

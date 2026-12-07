@@ -130,7 +130,7 @@ export default function CompletedScreen() {
         }}
       >
         <Text style={{ fontSize: 16, color: "#6B7280" }}>
-          Job not found
+        Completed Job not found 
         </Text>
         <TouchableOpacity
           onPress={() => router.back()}

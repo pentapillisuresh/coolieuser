@@ -12,7 +12,7 @@ export interface PriceCalculationInput {
   }
   
   /**
-   * Calculate price for railway cooli (luggage)
+   * Calculate price for railway coolie(luggage)
    */
   export const calculateRailwayPrice = (
     basePrice: number,

@@ -62,7 +62,7 @@ export default function InvoiceScreen() {
 
       const invoiceText = `
 ========================================
-              COOLI INVOICE
+              COOLIEINVOICE
 ========================================
 Invoice #: ${id || "N/A"}
 Date: ${new Date().toLocaleDateString()}
