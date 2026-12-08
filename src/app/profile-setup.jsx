@@ -158,6 +158,7 @@ export default function ProfileSetupScreen() {
       }
   
       Alert.alert('Success', 'Profile updated successfully');
+      router.dismissAll();
       router.replace('/(tabs)/home');
     } catch (error) {
       Alert.alert('Error', error.message || 'Failed to update profile');

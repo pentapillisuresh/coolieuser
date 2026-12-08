@@ -2,8 +2,8 @@ import axios from 'axios';
 import Constants from 'expo-constants';
 import { getToken, removeToken } from '../../src/utils/storage';
 
-const apiUrl = Constants.expoConfig?.extra?.apiUrl || 'https://api.coolieglobal.com/api';
-// const apiUrl = Constants.expoConfig?.extra?.apiUrl || 'http://192.168.0.12:3000/api';
+const apiUrl =  'https://api.coolieglobal.com/api';
+// const apiUrl = Constants.expoConfig?.extra?.apiUrl || 'http://192.168.0.10:3000/api';
 
 const client = axios.create({
   baseURL: apiUrl,
@@ -33,6 +33,7 @@ client.interceptors.response.use(
       // Unauthorized – clear token and redirect to login
       await removeToken();
       // We can dispatch a logout event if needed (via context)
+
     }
     return Promise.reject(error.response?.data || error);
   }

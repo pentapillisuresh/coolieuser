@@ -25,8 +25,9 @@ export default function LoginScreen() {
     setLoading(true);
 
     const res= await sendOTP(phone,'user');
+
     router.push({ pathname: "/otp", params: { phone: phone,OTP } });
-    console.log("otp res:::",res.otp)
+
     const OTP=res.otp;
   };
 
@@ -157,7 +158,7 @@ export default function LoginScreen() {
                     color: "#1F2937",
                     letterSpacing: 1,
                   }}
-                  placeholder="Enter OTP"
+                  placeholder="Enter Mobile"
                   placeholderTextColor="#9CA3AF"
                   keyboardType="phone-pad"
                   value={phone}

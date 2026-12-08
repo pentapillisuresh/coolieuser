@@ -10,6 +10,9 @@ export interface AuthResponse {
 export const sendOTP = (mobile: string,role:string): Promise<{ success: boolean; userId?: number }> =>
   client.post('/auth/send-otp', { mobile,role });
 
+export const resendOTP = (mobile: string): Promise<{ success: boolean; userId?: number }> =>
+  client.post('/auth/resend-otp', { mobile });
+
 export const verifyOTP = (mobile: string, otp: string,role:string): Promise<AuthResponse> =>
   client.post('/auth/verify-otp', { mobile, otp,role });
 

@@ -211,8 +211,8 @@ export default function BookingDetailsScreen() {
   const priceCalcType = priceCalc?.type;
   const perSqftRate =
     priceCalcType === "per_sqft" ||
-    priceCalcType === "per_sqft_from_option" ||
-    priceCalcType === "per_sqft_gender"
+      priceCalcType === "per_sqft_from_option" ||
+      priceCalcType === "per_sqft_gender"
       ? priceCalc?.rate
       : null;
 
@@ -478,8 +478,9 @@ export default function BookingDetailsScreen() {
 
     try {
       setAddingToCart(true);
+console.log("formData::",formData)
 
-      await addItem({
+await addItem({
         serviceId: parseInt(serviceId, 10),
         details: {
           ...formData,
@@ -494,6 +495,7 @@ export default function BookingDetailsScreen() {
         latitude: finalLat,
         longitude: finalLng,
         quantity,
+        liveUnitPrice:liveUnitPrice*quantity,
         scheduledDate,
         scheduledTime,
       });
@@ -514,8 +516,8 @@ export default function BookingDetailsScreen() {
       Alert.alert(
         "Cart Error",
         error?.response?.data?.error ||
-          error?.message ||
-          "Failed to add item to cart",
+        error?.message ||
+        "Failed to add item to cart",
       );
     } finally {
       setAddingToCart(false);
@@ -842,21 +844,40 @@ export default function BookingDetailsScreen() {
                           backgroundColor: "#F3F8EF",
                           borderRadius: 12,
                           borderWidth: 1.5,
-                          borderColor: value ? "#17381B" : "#E5E7EB",
+                          borderColor: value?.length || value ? "#17381B" : "#E5E7EB",
                           paddingHorizontal: 14,
                           paddingVertical: 12,
                         }}
                       >
+                        {/* Multi-select hint */}
+                        {field.multiple && (
+                          <Text style={{ fontSize: 11, color: "#6B7280", marginBottom: 8, fontStyle: "italic" }}>
+                            Select multiple options — prices are added
+                          </Text>
+                        )}
+
                         {field.options?.map((opt) => {
-                          const optValue =
-                            typeof opt === "string" ? opt : opt.value;
-                          const optPrice =
-                            typeof opt === "object" ? opt.price : 0;
-                          const isSelected = value === optValue;
+                          const optValue = typeof opt === "string" ? opt : opt.value;
+                          const optPrice = typeof opt === "object" ? opt.price : 0;
+
+                          const isSelected = field.multiple
+                            ? (Array.isArray(value) ? value : []).includes(optValue)
+                            : value === optValue;
+
                           return (
                             <TouchableOpacity
                               key={optValue}
-                              onPress={() => handleFieldChange(field.key, optValue)}
+                              onPress={() => {
+                                if (field.multiple) {
+                                  const currentValues = Array.isArray(value) ? value : [];
+                                  const newValues = isSelected
+                                    ? currentValues.filter((v) => v !== optValue)
+                                    : [...currentValues, optValue];
+                                  handleFieldChange(field.key, newValues);
+                                } else {
+                                  handleFieldChange(field.key, optValue);
+                                }
+                              }}
                               style={{
                                 paddingVertical: 10,
                                 borderBottomWidth: 1,
@@ -867,11 +888,24 @@ export default function BookingDetailsScreen() {
                                 gap: 10,
                               }}
                             >
-                              <Text
-                                style={{ fontSize: 14, color: "#1F2937", flex: 1 }}
-                              >
-                                {optValue}
-                              </Text>
+                              {/* Checkbox for multi-select, radio for single-select */}
+                              <View style={{ flexDirection: "row", alignItems: "center", gap: 10, flex: 1 }}>
+                                <View
+                                  style={{
+                                    width: 20, height: 20,
+                                    borderRadius: field.multiple ? 4 : 10,
+                                    borderWidth: 2,
+                                    borderColor: isSelected ? "#17381B" : "#D1D5DB",
+                                    backgroundColor: isSelected ? "#17381B" : "#FFFFFF",
+                                    alignItems: "center", justifyContent: "center",
+                                  }}
+                                >
+                                  {isSelected && <Icon name="check" size={12} color="#FFFFFF" />}
+                                </View>
+                                <Text style={{ fontSize: 14, color: "#1F2937", flex: 1 }}>
+                                  {optValue}
+                                </Text>
+                              </View>
 
                               {optPrice > 0 && (
                                 <Text
@@ -884,18 +918,9 @@ export default function BookingDetailsScreen() {
                                 </Text>
                               )}
                               {optPrice < 0 && (
-                                <Text
-                                  style={{
-                                    fontSize: 12, fontWeight: "700",
-                                    color: "#DC2626",
-                                  }}
-                                >
+                                <Text style={{ fontSize: 12, fontWeight: "700", color: "#DC2626" }}>
                                   −₹{Math.abs(optPrice)}
                                 </Text>
-                              )}
-
-                              {isSelected && (
-                                <Icon name="check" size={16} color="#17381B" />
                               )}
                             </TouchableOpacity>
                           );

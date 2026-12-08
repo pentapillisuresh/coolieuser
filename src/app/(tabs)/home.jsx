@@ -1,21 +1,22 @@
 import { useState, useRef, useEffect, useCallback } from "react";
-import { View, FlatList, Text, ScrollView, TextInput, TouchableOpacity, Dimensions, ImageBackground, Image, StatusBar,Platform,Alert } from "react-native";
+import { View, FlatList, Text, ScrollView, TextInput, TouchableOpacity, Dimensions, ImageBackground, Image, StatusBar, Platform, Alert } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useFocusEffect, useRouter } from "expo-router";
 import { Search, Bell, MapPin, Star, ChevronRight, Wallet, Shield, Clock, CreditCard, Headphones } from "lucide-react-native";
 import { LinearGradient } from "expo-linear-gradient";
-import {COLORS,CATEGORIES,POPULAR_SERVICES,MY_BOOKINGS,NOTIFICATIONS} from "../../data/dummy";
+import { COLORS, CATEGORIES, POPULAR_SERVICES, MY_BOOKINGS, NOTIFICATIONS } from "../../data/dummy";
 import * as SecureStore from 'expo-secure-store';
 import { getCurrentLocation } from '../../utils/liveLocation'
 import { getActivePromotions } from '../../../services/api/promotions'
 import { getCategories } from '../../../services/api/categories'
 import { getMyBookings } from '../../../services/api/booking'
 import { getTopServices } from '../../../services/api/services'
-import {registerDeviceToken, testNotification} from '../../../services/api/auth'
+import { registerDeviceToken, testNotification } from '../../../services/api/auth'
 import promotionImage from '../../../assets/images/homepercentage.png'
 import { getUser } from "../../utils/storage";
 import getFcmToken from "../../utils/fcmToken";
 import messaging from '@react-native-firebase/messaging';
+import { getSignedReadUrl } from "../../../services/api/upload";
 
 const { width } = Dimensions.get("window");
 
@@ -68,36 +69,37 @@ export default function HomeScreen() {
   const [topServices, setTopServices] = useState([])
   const unreadCount = NOTIFICATIONS.filter((n) => !n.read).length;
 
-  useEffect(()=>{
+  useEffect(() => {
     getUserDetails();
   })
 
   useEffect(() => {
     registerUserDeviceToken();
-     // 3. Foreground message handler
-     const unsubscribe = messaging().onMessage(async remoteMessage => {
+    // 3. Foreground message handler
+    const unsubscribe = messaging().onMessage(async remoteMessage => {
       Alert.alert('New Notification!', remoteMessage.notification?.body);
     });
     return unsubscribe;
   }, []);
-  
 
-  const registerUserDeviceToken=async ()=>{
-    const deviceToken=await getFcmToken();
+
+
+  const registerUserDeviceToken = async () => {
+    const deviceToken = await getFcmToken();
 
     const deviceType = Platform.OS;
-    const res= await registerDeviceToken(deviceToken,deviceType);
+    const res = await registerDeviceToken(deviceToken, deviceType);
 
     if (res.success) {
-      const testNotificationResponce= await testNotification(deviceToken);
-      console.log("notification send ::",testNotificationResponce)
+      const testNotificationResponce = await testNotification(deviceToken);
+      console.log("notification send ::", testNotificationResponce)
     }
 
   }
 
-  const getUserDetails=async ()=>{
-const userDetails=await getUser();
-}
+  const getUserDetails = async () => {
+    const userDetails = await getUser();
+  }
 
   const getGreeting = () => {
     const hour = new Date().getHours();
@@ -170,7 +172,19 @@ const userDetails=await getUser();
     try {
       const response = await getActivePromotions();
       const promotionsData = response?.data?.items || []
-      setPromotions(promotionsData)
+
+      const updatedPromotions = await Promise.all(
+        promotionsData.map(async (item) => {
+          const signedUrl = await getSignedReadUrl(item.image);
+
+          return {
+            ...item,
+            signedImage: signedUrl.url,
+          };
+        })
+      );
+      setPromotions(updatedPromotions)
+
     } catch (error) {
       console.error("Error fetching promotions:", error);
     }
@@ -465,12 +479,23 @@ const userDetails=await getUser();
                 }}
               >
                 <Image
-                  source={{ uri: item.image }}
+                  source={
+                    item.signedImage
+                      ? { uri: item.signedImage }
+                      : promotionImage
+                  }
                   style={{
                     width: "100%",
                     height: 120,
                     borderRadius: 16,
                     resizeMode: "cover",
+                    backgroundColor: "#E8F5E9",
+                  }}
+                  onError={(error) => {
+                    console.log(
+                      "Promotion image loading failed:",
+                      error.nativeEvent
+                    );
                   }}
                 />
               </TouchableOpacity>

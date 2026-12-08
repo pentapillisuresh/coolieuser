@@ -5,18 +5,44 @@ const findOption = (field, value) =>
 const getFieldMeta = (metadata, key) =>
   metadata?.formFields?.find((f) => f.key === key);
 
+// utils/cartPricing.js  (frontend AND backend — identical)
+const GST_RATE = 0.18;
+
 exports.calculateUnitPrice = (service, details = {}) => {
   const calc = service?.metadata?.priceCalculation || { type: 'fixed' };
   const formFields = service?.metadata?.formFields || [];
   const base = parseFloat(service?.basePrice || 0);
 
-  const findOpt = (key) => {
-    const field = formFields.find((f) => f.key === key);
-    const val = details[key];
-    return field?.options?.find((o) => (o?.value ?? o) === val);
-  };
-  const optionPrice = (key) => findOpt(key)?.price ?? 0;
   const num = (v) => parseFloat(v) || 0;
+
+  // Look up a single option by field key + value
+  const findOption = (key, value) => {
+    const field = formFields.find((f) => f.key === key);
+    return field?.options?.find((o) => (o?.value ?? o) === value);
+  };
+
+  // Sum price of ALL selected values in a (possibly multi-select) field
+  const sumMultiSelectPrices = (key) => {
+    const field = formFields.find((f) => f.key === key);
+    if (!field) return 0;
+
+    const selected = details[key];
+    if (!selected) return 0;
+
+    // Multi-select → array. Single-select → string
+    const values = Array.isArray(selected) ? selected : [selected];
+
+    return values.reduce((sum, val) => {
+      const opt = field.options?.find((o) => (o?.value ?? o) === val);
+      return sum + num(opt?.price || 0);
+    }, 0);
+  };
+
+  // Single-option price
+  const optionPrice = (key) => {
+    const opt = findOption(key, details[key]);
+    return num(opt?.price || 0);
+  };
 
   // Gender-aware rate picker
   const genderRate = (rates) => {
@@ -26,15 +52,11 @@ exports.calculateUnitPrice = (service, details = {}) => {
     return 0;
   };
 
-  // ── Conditional wrapper — always resolve FIRST ─────────────
+  // ── Conditional wrapper ─────────────────────────────────
   if (calc.type === 'conditional') {
     const chosen = details[calc.field];
     const subCalc = calc.cases?.[chosen];
-    if (!subCalc) {
-      // No basis selected yet — return 0 so the UI shows a blank
-      // until the user picks (or show a minimum as a hint, your call).
-      return 0;
-    }
+    if (!subCalc) return 0;
     return exports.calculateUnitPrice(
       { ...service, metadata: { ...service.metadata, priceCalculation: subCalc } },
       details,
@@ -85,22 +107,30 @@ exports.calculateUnitPrice = (service, details = {}) => {
       return total;
     }
 
+    // ═══ Multi-select additive pricing ════════════════════
     case 'per_sqft_from_option':
     case 'per_unit_from_option':
     case 'per_hour_from_option':
     case 'per_acre_from_option': {
       const rate = optionPrice(calc.optionField);
-      const qty = num(
-        details[calc.areaField || calc.quantityField || calc.hoursField],
-      );
-      return rate * qty;
+      const qtyField = calc.areaField || calc.quantityField || calc.hoursField;
+      const qty = num(details[qtyField]);
+
+      // Base: rate × quantity
+      let total = rate * qty;
+
+      // Add extra per-sqft add-ons from multi-select fields
+      for (const extraKey of calc.additionalPriceFields || []) {
+        total += sumMultiSelectPrices(extraKey) * qty;
+      }
+
+      return total;
     }
 
     default:
       return base;
   }
 };
-
 /** Recompute and persist cart totals from its items. */
 exports.recalcCartTotals = (cart, items) => {
   const subtotal = items.reduce(

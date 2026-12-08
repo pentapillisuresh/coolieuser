@@ -3,7 +3,7 @@ import { View, Text, TextInput, TouchableOpacity, KeyboardAvoidingView, Platform
 import { useRouter, useLocalSearchParams } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { ArrowLeft, RefreshCw } from "lucide-react-native";
-import { verifyOTP } from '../../services/api/auth'
+import { resendOTP, verifyOTP } from '../../services/api/auth'
 import { getToken, storeToken } from "../utils/storage";
 import * as SecureStore from 'expo-secure-store';
 
@@ -12,7 +12,7 @@ const { height } = Dimensions.get("window");
 export default function OTPScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const { phone,OTP } = useLocalSearchParams();
+  const { phone, OTP } = useLocalSearchParams();
   const [otp, setOtp] = useState(["", "", "", "", "", ""]);
   const [loading, setLoading] = useState(false);
   const [timer, setTimer] = useState(30);
@@ -24,38 +24,36 @@ export default function OTPScreen() {
     return () => clearInterval(t);
   }, []);
 
-  // useEffect(() => {
-  //   if (!OTP) return;
+  const handleChange = (text, index) => {
+    const digits = text.replace(/[^0-9]/g, "");
   
-  //   const otpString = String(OTP).trim();
+    // Handle pasted OTP
+    if (digits.length > 1) {
+      const pastedOtp = digits.slice(0, 6).split("");
   
-  //   setAutoFilling(true);
+      const newOtp = ["", "", "", "", "", ""];
   
-  //   const timers = otpString.split("").map((digit, index) => {
-  //     return setTimeout(() => {
-  //       setOtp((prev) => {
-  //         const next = [...prev];
-  //         next[index] = digit;
-  //         return next;
-  //       });
-  //     }, index * 120);
-  //   });
+      pastedOtp.forEach((digit, i) => {
+        newOtp[i] = digit;
+      });
   
-  //   const doneTimer = setTimeout(() => {
-  //     setAutoFilling(false);
-  //   }, otpString.length * 120 + 200);
+      setOtp(newOtp);
   
-  //   return () => {
-  //     timers.forEach(clearTimeout);
-  //     clearTimeout(doneTimer);
-  //   };
-  // }, [OTP]);
-
-    const handleChange = (text, index) => {
+      const nextIndex = Math.min(pastedOtp.length, 5);
+      inputRefs.current[nextIndex]?.focus();
+  
+      return;
+    }
+  
+    // Handle normal typing
     const newOtp = [...otp];
-    newOtp[index] = text.slice(-1);
+    newOtp[index] = digits.slice(-1);
+  
     setOtp(newOtp);
-    if (text && index < 5) inputRefs.current[index + 1]?.focus();
+  
+    if (digits && index < 5) {
+      inputRefs.current[index + 1]?.focus();
+    }
   };
 
   const handleKeyPress = ({ nativeEvent }, index) => {
@@ -77,23 +75,37 @@ export default function OTPScreen() {
       const token = res.token
       await storeToken(token)
 
-      SecureStore.setItemAsync("userData",JSON.stringify(res?.user));
-      SecureStore.setItemAsync("isLogin","true");
-      const rrr=await getToken()
+      SecureStore.setItemAsync("userData", JSON.stringify(res?.user));
+      SecureStore.setItemAsync("isLogin", "true");
+      const rrr = await getToken()
       console.log("token::", rrr);
 
       router.replace("/profile-setup");
     } catch (err) {
       console.error("OTP verification failed:", err);
-      Alert.alert("Wrong OTP","Invalid OTP please check")
+      Alert.alert("Wrong OTP", "Invalid OTP please check")
     } finally {
       setLoading(false);
     }
   };
-  const handleResend = () => {
-    setTimer(30);
-    setOtp(["", "", "", "", "", ""]);
-    inputRefs.current[0]?.focus();
+  
+  const handleResend = async () => {
+    if (timer > 0 ) return;
+    try {
+      const response = await resendOTP(phone);
+      if (response.success) {
+        setOtp(Array(6).fill(""));
+        setTimer(30);
+        Alert.alert("Success", "OTP resent successfully");
+      } else {
+        Alert.alert("Error", response.error || "Failed to resend OTP");
+      }
+    } catch (error) {
+      console.error("Resend OTP error:", error);
+      Alert.alert("Error", error.error || "Failed to resend OTP");
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   const isComplete = otp.join("").length === 6;
@@ -250,7 +262,7 @@ export default function OTPScreen() {
                     height: "100%",
                   }}
                   keyboardType="number-pad"
-                  maxLength={1}
+                  maxLength={6}
                   value={digit}
                   onChangeText={(t) => handleChange(t, index)}
                   onKeyPress={(e) => handleKeyPress(e, index)}
