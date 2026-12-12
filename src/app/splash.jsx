@@ -1,19 +1,31 @@
+
 import { useEffect, useRef } from "react";
-import { View, ImageBackground, Animated } from "react-native";
+import {
+  View,
+  ImageBackground,
+  Animated,
+} from "react-native";
+
 import { useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+
+import { useInstallReferrer } from "../components/useInstallReferrer";
 
 export default function SplashScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  
+
+  // Correct: Call custom hook directly
+  const referrerId = useInstallReferrer();
+
+  console.log("Referral ID:", referrerId);
+
   // Dots animation
   const dot1 = useRef(new Animated.Value(0)).current;
   const dot2 = useRef(new Animated.Value(0)).current;
   const dot3 = useRef(new Animated.Value(0)).current;
 
   useEffect(() => {
-    // Animate dots in sequence
     const animateDots = () => {
       Animated.sequence([
         Animated.timing(dot1, {
@@ -50,20 +62,26 @@ export default function SplashScreen() {
         ]),
       ]).start(() => animateDots());
     };
-    
+
     animateDots();
 
-    // Navigate after 2.8s
     const timer = setTimeout(() => {
       router.replace("/onboarding");
     }, 2800);
-    return () => clearTimeout(timer);
+
+    return () => {
+      clearTimeout(timer);
+      dot1.stopAnimation();
+      dot2.stopAnimation();
+      dot3.stopAnimation();
+    };
   }, []);
 
-  const dotScale = (value) => value.interpolate({
-    inputRange: [0, 1],
-    outputRange: [0.6, 1.2],
-  });
+  const dotScale = (value) =>
+    value.interpolate({
+      inputRange: [0, 1],
+      outputRange: [0.6, 1.2],
+    });
 
   return (
     <ImageBackground
@@ -76,7 +94,6 @@ export default function SplashScreen() {
       }}
       resizeMode="cover"
     >
-      {/* Circular dots loading */}
       <View
         style={{
           position: "absolute",

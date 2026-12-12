@@ -11,12 +11,14 @@ import { getActivePromotions } from '../../../services/api/promotions'
 import { getCategories } from '../../../services/api/categories'
 import { getMyBookings } from '../../../services/api/booking'
 import { getTopServices } from '../../../services/api/services'
+import { createRefer } from '../../../services/api/referral'
 import { registerDeviceToken, testNotification } from '../../../services/api/auth'
 import promotionImage from '../../../assets/images/homepercentage.png'
 import { getUser } from "../../utils/storage";
 import getFcmToken from "../../utils/fcmToken";
 import messaging from '@react-native-firebase/messaging';
 import { getSignedReadUrl } from "../../../services/api/upload";
+import AsyncStorage from "@react-native-async-storage/async-storage";
 
 const { width } = Dimensions.get("window");
 
@@ -69,6 +71,8 @@ export default function HomeScreen() {
   const [topServices, setTopServices] = useState([])
   const unreadCount = NOTIFICATIONS.filter((n) => !n.read).length;
 
+  const referralTrackedRef = useRef(false);
+  
   useEffect(() => {
     getUserDetails();
   })
@@ -81,6 +85,46 @@ export default function HomeScreen() {
     });
     return unsubscribe;
   }, []);
+
+  const trackReferral = async (userID) => {
+  //   if (referralTrackedRef.current) return;
+  // referralTrackedRef.current = true;
+
+    try {
+      // 1. Only run if the user is logged in
+      if (!userData?.id) return;
+
+      // 2. Check if a referrer ID was captured at install time
+      const pendingReferrerId = await AsyncStorage.getItem("pending_referrer_id");
+
+      // 3. If nothing is pending, exit early
+      if (!pendingReferrerId) return;
+
+      const referrerId = Number(pendingReferrerId);
+      const referredId = Number(userID);
+
+      // 4. Prevent self-referral just in case
+      if (referrerId === referredId) {
+        await AsyncStorage.removeItem("pending_referrer_id");
+        return;
+      }
+
+      // 5. Fire the API call to your backend
+      await createRefer({
+        referrerId,
+        referredId,
+        status: "pending",
+      });
+
+      // 6. Clear the key so this never runs twice
+      await AsyncStorage.removeItem("pending_referrer_id");
+      console.log("✅ Referral tracked:", { referrerId, referredId });
+    } catch (err) {
+      console.error("Failed to track referral:", err);
+      // Keep the key so we can retry on next launch if it was a network error
+      // (only remove if backend rejected it as invalid)
+    }
+  };
 
 
 
@@ -152,6 +196,8 @@ export default function HomeScreen() {
 
         if (userDetails) {
           setUserData(JSON.parse(userDetails));
+          const userId = JSON.parse(userDetails).id
+          await trackReferral(userId);
         }
 
         const location = await getCurrentLocation();

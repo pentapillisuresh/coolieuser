@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useRef } from "react";
-import {View,Text,ScrollView,TouchableOpacity,Image,Alert,StatusBar,ActivityIndicator,RefreshControl,Modal,Animated,Dimensions,TouchableWithoutFeedback} from "react-native";
+import { View, Text, ScrollView, TouchableOpacity, Image, Alert, StatusBar, ActivityIndicator, RefreshControl, Modal, Animated, Dimensions, TouchableWithoutFeedback, Share } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
 import { calendar, TrendingUp } from "lucide-react-native";
@@ -52,7 +52,7 @@ function BottomSheet({ visible, onClose, title, children, heightRatio = 0.7 }) {
             justifyContent: "flex-end",
           }}
         >
-          <TouchableWithoutFeedback onPress={() => {}}>
+          <TouchableWithoutFeedback onPress={() => { }}>
             <Animated.View
               style={{
                 height: SCREEN_HEIGHT * heightRatio,
@@ -219,20 +219,20 @@ export default function ProfileScreen() {
         // https://storage.googleapis.com/coolie_bucket/images/xxx.webp
         const path = extractPathFromUrl(user.profileImage);
 
-      if (path) {
-        try {
-          const signed = await getSignedReadUrl(path);
-          setAvatar(signed?.url || user.profileImage);
-        } catch (signedErr) {
-          console.warn("Signed URL failed, using raw URL:", signedErr);
+        if (path) {
+          try {
+            const signed = await getSignedReadUrl(path);
+            setAvatar(signed?.url || user.profileImage);
+          } catch (signedErr) {
+            console.warn("Signed URL failed, using raw URL:", signedErr);
+            setAvatar(user.profileImage);
+          }
+        } else {
           setAvatar(user.profileImage);
         }
       } else {
-        setAvatar(user.profileImage);
+        setAvatar(null);
       }
-    } else {
-      setAvatar(null);
-    }
     } catch (err) {
       console.error("Fetch profile error:", err);
       setError(err?.error || err?.message || "Failed to load profile");
@@ -252,6 +252,14 @@ export default function ProfileScreen() {
   };
 
   // ─── Logout ─────────────────────────────────────────────
+  const shareApp = () => {
+    const PLAY_STORE_URL = "https://play.google.com/store/apps/details?id=com.esotericproject.cooliuser";
+    const userA_ID = profile.id;
+    // userA_ID is the referrer's ID from your backend
+    const referralLink = `${PLAY_STORE_URL}&referrer=referrerId%3D${userA_ID}`;
+    Share.share({ message: `Join me on COOLI and get rewards! ${referralLink}` });
+  };
+
   const handleUserLogout = () => {
     Alert.alert("Logout", "Are you sure you want to logout?", [
       { text: "Cancel", style: "cancel" },
@@ -494,7 +502,7 @@ export default function ProfileScreen() {
                     style={{ width: "100%", height: "100%" }}
                     contentFit="cover"
                     transition={200}
-                  />                ) : (
+                  />) : (
                   <Text
                     style={{
                       fontSize: 36,
@@ -704,9 +712,8 @@ export default function ProfileScreen() {
             iconName="map-pin"
             iconBg="#E8F5E9"
             title="Saved Addresses"
-            subtitle={`${addresses.length} address${
-              addresses.length !== 1 ? "es" : ""
-            } saved`}
+            subtitle={`${addresses.length} address${addresses.length !== 1 ? "es" : ""
+              } saved`}
             onPress={() => setShowAddresses(true)}
           />
         </Section>
@@ -744,7 +751,7 @@ export default function ProfileScreen() {
             title="Rate the App"
             subtitle="Share your experience"
             rightContent={null}
-            onPress={() => Alert.alert("Thank you!", "Rating opens App Store")}
+            onPress={shareApp}
           />
         </Section>
 
@@ -769,7 +776,7 @@ export default function ProfileScreen() {
           >
             <Icon name="log-out" size={20} color="#DC2626" />
             <Text style={{ fontSize: 16, fontWeight: "800", color: "#DC2626" }}>
-             User Logout
+              User Logout
             </Text>
           </View>
         </TouchableOpacity>

@@ -990,8 +990,36 @@ category: [
 "workerId": 10,
 "workerLatitude": null,
 "workerLongitude": null
-} //
-
+}
+// promotion
+[
+{
+    "applicableServiceIds": [
+        48,
+        3
+    ],
+    "applicableTo": "all",
+    "code": "CHRISTMAS50",
+    "couponUsedUsers": [],
+    "createdAt": "2026-11-25T10:18:58.000Z",
+    "createdBy": 1,
+    "deletedAt": null,
+    "description": "Only for Function voluntary",
+    "discountType": "percentage",
+    "discountValue": "50.00",
+    "eligibleUsers": [
+        "All"
+    ],
+    "endDate": "2027-01-01T00:00:00.000Z",
+    "id": 1,
+    "image": "images/9bc1816d-92b0-41c0-931c-d6c7b55dd646-1796670407439.webp",
+    "isActive": true,
+    "startDate": "2026-11-11T00:00:00.000Z",
+    "title": "CHRISTMAS50",
+    "updatedAt": "2026-12-07T19:06:55.000Z",
+    "usedCount": 0
+}
+]
 
 MYAPP_UPLOAD_STORE_FILE=coolie.keystore
 MYAPP_UPLOAD_KEY_ALIAS=coolie

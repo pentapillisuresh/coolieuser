@@ -1,4 +1,4 @@
-import { useEffect, useState, useCallback } from "react";
+import { useEffect, useState, useCallback,useRef } from "react";
 import { View, Text, ScrollView, TouchableOpacity, Alert, StatusBar, ActivityIndicator, Linking, Modal, TextInput, FlatList, KeyboardAvoidingView, Platform, Dimensions } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useRouter, useLocalSearchParams } from "expo-router";
@@ -7,7 +7,7 @@ import Icon2 from "react-native-vector-icons/MaterialIcons";
 import Icon3 from "react-native-vector-icons/FontAwesome5";
 import MapView, { Marker } from "react-native-maps";
 import * as Location from "expo-location";
-
+import { getMessages, markAsRead, sendMessage as sendMessageApi } from "../../../services/api/chat";
 import { getBookingById } from "../../../services/api/booking";
 import { useBookingTracking } from "../../hooks/useBookingTracking";
 import { socketService } from "../../../services/websocket/socket";
@@ -48,6 +48,7 @@ export default function BookingDetailsScreen() {
   const params = useLocalSearchParams();
   const bookingId = params.bookingId?.toString() || "";
 
+
   // State
   const [booking, setBooking] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -55,14 +56,21 @@ export default function BookingDetailsScreen() {
   const [showChat, setShowChat] = useState(false);
   const [messages, setMessages] = useState([]);
   const [messageText, setMessageText] = useState("");
-  
+  const [chatLoading, setChatLoading] = useState(false);
+  const [unreadCount, setUnreadCount] = useState(0);
+  const [sending, setSending] = useState(false);
+
+  const flatListRef = useRef(null);
+
   // ─── Real-time Socket Hook ───
   const { workerLocation, jobStatus, isConnected } = useBookingTracking(bookingId ? Number(bookingId) : undefined);
 
   // Derived values
   const worker = booking?.Job?.Worker;
+  const currentUserId = booking?.userId;
+  console.log("currentUserId::",currentUserId)
   const workerUser = worker?.User;
-  
+
   // Use socket status if available, else fallback to REST status
   const rawStatus = jobStatus?.bookingStatus || jobStatus?.jobStatus || booking?.status || "pending";
   const bookingStatus = rawStatus.replace(/-/g, "_");
@@ -99,6 +107,80 @@ export default function BookingDetailsScreen() {
     });
   }, [jobStatus]);
 
+  // ─── Chat history loader ───────────────────────────────────
+  const loadChatHistory = useCallback(async () => {
+    if (!bookingId) return;
+    setChatLoading(true);
+    try {
+      const res = await getMessages(Number(bookingId), { page: 1, limit: 100 });
+      const items = res?.data?.data?.items || [];
+      setMessages(items);
+
+      // Mark everything as read
+      await markAsRead(Number(bookingId)).catch(() => {});
+      setUnreadCount(0);
+    } catch (err) {
+      console.warn("Failed to load chat history:", err?.message);
+    } finally {
+      setChatLoading(false);
+    }
+  }, [bookingId]);
+
+  // ─── Unread counter (on mount + when socket pushes messages) ───
+  useEffect(() => {
+    if (!bookingId) return;
+    const loadUnread = async () => {
+      try {
+        const res = await getMessages(Number(bookingId), { page: 1, limit: 100 });
+        const items = res?.data?.data?.items || [];
+        const unread = items.filter(
+          (m) => m.senderId !== currentUserId && !m.readAt,
+        ).length;
+        setUnreadCount(unread);
+      } catch { /* silent */ }
+    };
+    loadUnread();
+  }, [bookingId, currentUserId]);
+
+  // ─── Listen to real-time chat messages ─────────────────────
+  useEffect(() => {
+    const unsub = socketService.on("chat-message", async (data) => {
+      if (Number(data.bookingId) !== Number(bookingId)) return;
+
+      // Dedupe (in case history already contained this)
+      setMessages((prev) => {
+        if (prev.some((m) => m.id && m.id === data.id)) return prev;
+        return [...prev, data];
+      });
+
+      // If chat is not open → increment unread badge
+      if (!showChat && data.senderId !== currentUserId) {
+        setUnreadCount((n) => n + 1);
+      }
+
+      // If chat is open and I'm not the sender → mark as read
+      if (showChat && data.senderId !== currentUserId) {
+        await markAsRead(Number(bookingId)).catch(() => {});
+      }
+    });
+    return unsub;
+  }, [bookingId, showChat, currentUserId]);
+
+  // ─── Auto-scroll to latest message ─────────────────────────
+  useEffect(() => {
+    if (showChat && messages.length > 0) {
+      setTimeout(() => {
+        flatListRef.current?.scrollToEnd({ animated: true });
+      }, 100);
+    }
+  }, [messages, showChat]);
+
+  // ─── Opening the chat modal triggers history fetch + read ───
+  const openChat = async () => {
+    setShowChat(true);
+    await loadChatHistory();
+  };
+
   // ─── CUSTOMER LOCATION TRACKING ─────────────────────────────
   useEffect(() => {
     if (bookingStatus !== "on_the_way" || !isConnected || !bookingId) return;
@@ -117,7 +199,7 @@ export default function BookingDetailsScreen() {
             if (cancelled) return;
             const { latitude, longitude } = location.coords;
             setUserLocation({ latitude, longitude });
-            
+
             // Send customer location to backend (so worker can see it if needed)
             socketService.updateUserLocation(Number(bookingId), latitude, longitude);
           }
@@ -143,20 +225,14 @@ export default function BookingDetailsScreen() {
     if (!message) return;
     if (!isConnected) return Alert.alert("Connection", "Waiting for connection...");
 
-    await socketService.sendChatMessage(Number(bookingId), message);
-    setMessageText("");
+    setSending(true);
+    try {
+      await socketService.sendChatMessage(Number(bookingId), message);
+      setMessageText("");
+    } finally {
+      setSending(false);
+    }
   };
-
-  // Listen to incoming chat messages
-  useEffect(() => {
-    const unsub = socketService.on("chat-message", (data) => {
-      if (Number(data.bookingId) === Number(bookingId)) {
-        setMessages((prev) => [...prev, data]);
-      }
-    });
-    return unsub;
-  }, [bookingId]);
-
   // ─── Handlers ──────────────────────────────────────────────
   const handleCall = () => {
     const phone = workerUser?.mobile;
@@ -170,7 +246,7 @@ export default function BookingDetailsScreen() {
         router.push({ pathname: "/booking/arrived", params: { jobData: JSON.stringify(booking?.Job) } });
         break;
       case "in_progress":
-        router.push({ pathname: "/booking/in-progress", params: { jobData: JSON.stringify(booking?.Job) }});
+        router.push({ pathname: "/booking/in-progress", params: { jobData: JSON.stringify(booking?.Job) } });
         break;
       case "completed":
       case "payment-pending":
@@ -249,9 +325,19 @@ export default function BookingDetailsScreen() {
             </TouchableOpacity>
 
             {canChat && (
-              <TouchableOpacity onPress={() => setShowChat(true)} style={{ flex: 1, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, backgroundColor: "#E8F5E9", borderRadius: 50, paddingVertical: 13 }}>
+              <TouchableOpacity
+                onPress={openChat}
+                style={{ flex: 1, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, backgroundColor: "#E8F5E9", borderRadius: 50, paddingVertical: 13, position: "relative" }}
+              >
                 <Icon name="message-square" size={18} color="#17381B" />
                 <Text style={{ fontSize: 14, fontWeight: "800", color: "#17381B" }}>Chat</Text>
+                {unreadCount > 0 && (
+                  <View style={{ position: "absolute", top: -4, right: -4, minWidth: 18, height: 18, borderRadius: 9, backgroundColor: "#EF4444", alignItems: "center", justifyContent: "center", paddingHorizontal: 4 }}>
+                    <Text style={{ fontSize: 10, fontWeight: "900", color: "#FFFFFF" }}>
+                      {unreadCount > 9 ? "9+" : unreadCount}
+                    </Text>
+                  </View>
+                )}
               </TouchableOpacity>
             )}
 
@@ -275,7 +361,7 @@ export default function BookingDetailsScreen() {
         {bookingStatus === "on_the_way" && (
           <View style={{ backgroundColor: "#FFFFFF", borderRadius: 20, padding: 8, shadowColor: "#000", shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.05, shadowRadius: 8, elevation: 3 }}>
             <Text style={{ fontSize: 14, fontWeight: "800", color: "#1F2937", margin: 8 }}>Live Worker Location</Text>
-            
+
             {workerLocation ? (
               <MapView
                 style={{ width: "100%", height: 220, borderRadius: 16 }}
@@ -361,20 +447,41 @@ export default function BookingDetailsScreen() {
         <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined} style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.4)", justifyContent: "flex-end" }}>
           <View style={{ backgroundColor: "#FFFFFF", borderTopLeftRadius: 24, borderTopRightRadius: 24, padding: 16, height: "75%" }}>
             <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: 12 }}>
-              <Text style={{ fontSize: 18, fontWeight: "800", color: "#1F2937" }}>Chat with {workerUser?.name || "Worker"}</Text>
-              <TouchableOpacity onPress={() => setShowChat(false)}><Icon name="x" size={24} color="#6B7280" /></TouchableOpacity>
+              <Text style={{ fontSize: 18, fontWeight: "800", color: "#1F2937" }}>
+                Chat with {workerUser?.name || "Worker"}
+              </Text>
+              <TouchableOpacity onPress={() => setShowChat(false)}>
+                <Icon name="x" size={24} color="#6B7280" />
+              </TouchableOpacity>
             </View>
-            <FlatList
-              data={messages}
-              keyExtractor={(_, idx) => idx.toString()}
-              contentContainerStyle={{ paddingVertical: 8 }}
-              renderItem={({ item }) => (
-                <View style={{ alignSelf: item.senderType === "user" ? "flex-end" : "flex-start", backgroundColor: item.senderType === "user" ? "#17381B" : "#F3F8EF", padding: 10, borderRadius: 12, marginVertical: 4, maxWidth: "80%" }}>
-                  <Text style={{ color: item.senderType === "user" ? "#FFFFFF" : "#1F2937", fontSize: 14 }}>{item.message}</Text>
-                </View>
-              )}
-              ListEmptyComponent={<Text style={{ textAlign: "center", color: "#6B7280", marginTop: 24 }}>No messages yet. Start the conversation!</Text>}
-            />
+
+            {chatLoading ? (
+              <View style={{ flex: 1, justifyContent: "center", alignItems: "center" }}>
+                <ActivityIndicator color="#17381B" />
+                <Text style={{ marginTop: 8, color: "#6B7280" }}>Loading messages...</Text>
+              </View>
+            ) : (
+              <FlatList
+                ref={flatListRef}
+                data={messages}
+                keyExtractor={(item, idx) => (item.id ? String(item.id) : `tmp-${idx}`)}
+                contentContainerStyle={{ paddingVertical: 8 }}
+                onContentSizeChange={() => flatListRef.current?.scrollToEnd({ animated: true })}
+                renderItem={({ item }) => {
+                  const isMine = Number(item.senderId) === currentUserId || item.senderType === "user";
+                  return (
+                    <View style={{ alignSelf: isMine ? "flex-end" : "flex-start", backgroundColor: isMine ? "#17381B" : "#F3F8EF", padding: 10, borderRadius: 12, marginVertical: 4, maxWidth: "80%" }}>
+                      <Text style={{ color: isMine ? "#FFFFFF" : "#1F2937", fontSize: 14 }}>{item.message}</Text>
+                      <Text style={{ fontSize: 9, color: isMine ? "rgba(255,255,255,0.6)" : "#9CA3AF", marginTop: 4, textAlign: isMine ? "right" : "left" }}>
+                        {item.createdAt ? new Date(item.createdAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : ""}
+                      </Text>
+                    </View>
+                  );
+                }}
+                ListEmptyComponent={<Text style={{ textAlign: "center", color: "#6B7280", marginTop: 24 }}>No messages yet. Start the conversation!</Text>}
+              />
+            )}
+
             <View style={{ flexDirection: "row", alignItems: "center", gap: 8, borderTopWidth: 1, borderTopColor: "#F3F8EF", paddingTop: 12 }}>
               <TextInput
                 style={{ flex: 1, backgroundColor: "#F3F8EF", borderRadius: 24, paddingHorizontal: 16, paddingVertical: 10, fontSize: 14 }}
@@ -382,9 +489,14 @@ export default function BookingDetailsScreen() {
                 placeholderTextColor="#9CA3AF"
                 value={messageText}
                 onChangeText={setMessageText}
+                multiline
               />
-              <TouchableOpacity onPress={handleSendMessage} style={{ backgroundColor: "#17381B", borderRadius: 24, padding: 12 }}>
-                <Icon name="send" size={18} color="#FFFFFF" />
+              <TouchableOpacity
+                onPress={handleSendMessage}
+                disabled={sending || !messageText.trim()}
+                style={{ backgroundColor: "#17381B", borderRadius: 24, padding: 12, opacity: sending || !messageText.trim() ? 0.5 : 1 }}
+              >
+                {sending ? <ActivityIndicator size="small" color="#FFFFFF" /> : <Icon name="send" size={18} color="#FFFFFF" />}
               </TouchableOpacity>
             </View>
           </View>
