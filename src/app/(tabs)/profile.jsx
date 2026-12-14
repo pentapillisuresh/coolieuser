@@ -746,9 +746,9 @@ export default function ProfileScreen() {
             onPress={() => router.push("/support")}
           />
           <MenuItem
-            iconName="star"
+            iconName="share"
             iconBg="#E8F5E9"
-            title="Rate the App"
+            title="Share App"
             subtitle="Share your experience"
             rightContent={null}
             onPress={shareApp}
