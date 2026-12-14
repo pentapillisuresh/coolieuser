@@ -19,6 +19,7 @@ import getFcmToken from "../../utils/fcmToken";
 import messaging from '@react-native-firebase/messaging';
 import { getSignedReadUrl } from "../../../services/api/upload";
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import SignedImage from "../../utils/SignedImage";
 
 const { width } = Dimensions.get("window");
 
@@ -72,7 +73,7 @@ export default function HomeScreen() {
   const unreadCount = NOTIFICATIONS.filter((n) => !n.read).length;
 
   const referralTrackedRef = useRef(false);
-  
+
   useEffect(() => {
     getUserDetails();
   })
@@ -87,8 +88,8 @@ export default function HomeScreen() {
   }, []);
 
   const trackReferral = async (userID) => {
-  //   if (referralTrackedRef.current) return;
-  // referralTrackedRef.current = true;
+    //   if (referralTrackedRef.current) return;
+    // referralTrackedRef.current = true;
 
     try {
       // 1. Only run if the user is logged in
@@ -292,16 +293,27 @@ export default function HomeScreen() {
             alignItems: "center",
             justifyContent: "center",
             marginBottom: 6,
-            shadowColor: "#17381B",
-            shadowOffset: { width: 0, height: 3 },
-            shadowOpacity: 0.08,
-            shadowRadius: 6,
-            elevation: 2,
+            overflow: "hidden",
           }}
         >
-          <Text style={{ fontSize: 24 }}>{emoji}</Text>
-        </View>
-        <Text
+          {cat.icon &&
+            (cat.icon.startsWith("http://") ||
+              cat.icon.startsWith("https://") ||
+              cat.icon.startsWith("/")) ? (
+            <SignedImage
+              src={cat.icon}
+              style={{
+                width: 60,
+                height: 60,
+              }}
+              resizeMode="cover"
+            />
+          ) : (
+            <Text style={{ fontSize: 24 }}>
+              {categoryEmojiMap[cat.icon] || "🛠️"}
+            </Text>
+          )}
+        </View>        <Text
           style={{
             fontSize: 10,
             fontWeight: "600",

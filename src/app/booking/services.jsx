@@ -8,6 +8,7 @@ import Icon3 from "react-native-vector-icons/FontAwesome5";
 import { SERVICES, CATEGORIES } from "../../data/dummy";
 import { getCategoryById } from "../../../services/api/categories";
 import { getServicesByCategory } from "../../../services/api/services";
+import SignedImage from "../../utils/SignedImage";
 
 export default function ServicesScreen() {
   const insets = useSafeAreaInsets();
@@ -149,16 +150,16 @@ export default function ServicesScreen() {
               justifyContent: "center",
             }}
           >
-            <Image
-              source={{
-                uri: `${category?.image}`,
-              }}
+            <SignedImage
+              src={category?.image}
               style={{
                 width: 60,
                 height: 60,
-                borderRadius: 18,
+                borderRadius: 18
               }}
+              resizeMode="cover"
             />
+            
           </View>
           <View>
             <Text style={{ fontSize: 17, fontWeight: "800", color: "#FFFFFF" }}>
@@ -238,16 +239,15 @@ export default function ServicesScreen() {
                   justifyContent: "center",
                 }}
               >
-                <Image
-                  source={{
-                    uri: `${svc?.image}`,
-                  }}
-                  style={{
-                    width: 60,
-                    height: 60,
-                    borderRadius: 18,
-                  }}
-                />
+                <SignedImage
+              src={svc?.image}
+              style={{
+                width: 60,
+                height: 60,borderRadius: 18,
+              }}
+              resizeMode="cover"
+            />
+                
               </View>
 
               <View style={{ flex: 1 }}>

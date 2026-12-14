@@ -1,17 +1,10 @@
 import { useEffect, useState } from "react";
-import {
-  View,
-  Text,
-  ScrollView,
-  TouchableOpacity,
-  TextInput,
-  StatusBar,
-  ActivityIndicator,
-} from "react-native";
+import {View,Text,ScrollView,TouchableOpacity,TextInput,StatusBar,ActivityIndicator} from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
 import Icon from "react-native-vector-icons/Feather";
 import { getCategories } from "../../../services/api/categories";
+import SignedImage from "../../utils/SignedImage";
 
 // ─── Emoji mapping ──────────────────────────────────────────────
 const categoryEmojiMap = {
@@ -218,16 +211,32 @@ export default function CategoriesScreen() {
                   style={{
                     width: 60,
                     height: 60,
-                    borderRadius: 18,
+                    borderRadius: 16,
                     backgroundColor: bgColor,
                     alignItems: "center",
                     justifyContent: "center",
-                    marginRight: 16,
+                    marginBottom: 6,
+                    overflow: "hidden",
                   }}
                 >
-                  <Text style={{ fontSize: 30 }}>{emoji}</Text>
-                </View>
-                <View style={{ flex: 1 }}>
+                  {cat.icon &&
+                    (cat.icon.startsWith("http://") ||
+                      cat.icon.startsWith("https://") ||
+                      cat.icon.startsWith("/")) ? (
+                    <SignedImage
+                      src={cat.icon}
+                      style={{
+                        width: 60,
+                        height: 60,
+                      }}
+                      resizeMode="cover"
+                    />
+                  ) : (
+                    <Text style={{ fontSize: 24 }}>
+                      {categoryEmojiMap[cat.icon] || "🛠️"}
+                    </Text>
+                  )}
+                </View>                <View style={{ flex: 1 }}>
                   <Text
                     style={{ fontSize: 16, fontWeight: "800", color: "#1F2937" }}
                   >
