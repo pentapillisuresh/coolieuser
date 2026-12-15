@@ -1,4 +1,4 @@
-import { useEffect, useState, useCallback,useRef } from "react";
+import { useEffect, useState, useCallback, useRef } from "react";
 import { View, Text, ScrollView, TouchableOpacity, Alert, StatusBar, ActivityIndicator, Linking, Modal, TextInput, FlatList, KeyboardAvoidingView, Platform, Dimensions } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useRouter, useLocalSearchParams } from "expo-router";
@@ -53,6 +53,7 @@ export default function BookingDetailsScreen() {
   const [booking, setBooking] = useState(null);
   const [loading, setLoading] = useState(true);
   const [userLocation, setUserLocation] = useState(null);
+  const [addressLocation, setAddressLocation] = useState(null);
   const [showChat, setShowChat] = useState(false);
   const [messages, setMessages] = useState([]);
   const [messageText, setMessageText] = useState("");
@@ -64,11 +65,10 @@ export default function BookingDetailsScreen() {
 
   // ─── Real-time Socket Hook ───
   const { workerLocation, jobStatus, isConnected } = useBookingTracking(bookingId ? Number(bookingId) : undefined);
-
   // Derived values
   const worker = booking?.Job?.Worker;
   const currentUserId = booking?.userId;
-  console.log("currentUserId::",currentUserId)
+  console.log("currentUserId::", currentUserId)
   const workerUser = worker?.User;
 
   // Use socket status if available, else fallback to REST status
@@ -87,6 +87,10 @@ export default function BookingDetailsScreen() {
     try {
       const response = await getBookingById(Number(bookingId));
       setBooking(response.data);
+      console.log("booking loc::",)
+      const latitude = response.data.latitude
+      const longitude = response.data.longitude
+      setAddressLocation({ latitude, longitude })
     } catch (error) {
       console.error("Failed to fetch booking:", error);
     } finally {
@@ -117,7 +121,7 @@ export default function BookingDetailsScreen() {
       setMessages(items);
 
       // Mark everything as read
-      await markAsRead(Number(bookingId)).catch(() => {});
+      await markAsRead(Number(bookingId)).catch(() => { });
       setUnreadCount(0);
     } catch (err) {
       console.warn("Failed to load chat history:", err?.message);
@@ -160,7 +164,7 @@ export default function BookingDetailsScreen() {
 
       // If chat is open and I'm not the sender → mark as read
       if (showChat && data.senderId !== currentUserId) {
-        await markAsRead(Number(bookingId)).catch(() => {});
+        await markAsRead(Number(bookingId)).catch(() => { });
       }
     });
     return unsub;
@@ -374,7 +378,7 @@ export default function BookingDetailsScreen() {
                   longitudeDelta: 0.02,
                 }}
               >
-                {userLocation && <Marker coordinate={userLocation} title="You" pinColor="#17381B" />}
+                {addressLocation && <Marker coordinate={addressLocation} title="You" pinColor="#17381B" />}
                 <Marker coordinate={workerLocation} title={workerUser?.name || "Worker"} pinColor="#2ECC71" />
               </MapView>
             ) : (
