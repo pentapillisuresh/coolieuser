@@ -74,7 +74,6 @@ const SignedImage = ({
       try {         
         const res = await getSignedReadUrl(cleanPath)
         const signed = res?.url;
-        console.log("rrr::",signed)
 
         if (!signed) {
           throw new Error("No signed URL returned");

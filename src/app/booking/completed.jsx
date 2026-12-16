@@ -1,11 +1,11 @@
 import React, { useState, useEffect } from "react";
-import {View,Text,TouchableOpacity,Alert,StatusBar,ActivityIndicator,ScrollView} from "react-native";
+import { View, Text, TouchableOpacity, Alert, StatusBar, ActivityIndicator, ScrollView } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useRouter, useLocalSearchParams } from "expo-router";
 import Icon from "react-native-vector-icons/Feather";
 import Icon2 from "react-native-vector-icons/MaterialIcons";
 import Icon3 from "react-native-vector-icons/FontAwesome5";
-import {getJobById} from "../../../services/api/job";
+import { getJobById } from "../../../services/api/job";
 
 export default function CompletedScreen() {
   const insets = useSafeAreaInsets();
@@ -130,7 +130,7 @@ export default function CompletedScreen() {
         }}
       >
         <Text style={{ fontSize: 16, color: "#6B7280" }}>
-        Completed Job not found 
+          Completed Job not found
         </Text>
         <TouchableOpacity
           onPress={() => router.back()}
@@ -159,9 +159,9 @@ export default function CompletedScreen() {
   const totalAmount = parseFloat(booking.totalAmount || 0);
   const completedAt = job.completedAt
     ? new Date(job.completedAt).toLocaleString("en-IN", {
-        dateStyle: "medium",
-        timeStyle: "short",
-      })
+      dateStyle: "medium",
+      timeStyle: "short",
+    })
     : "Just now";
 
   return (

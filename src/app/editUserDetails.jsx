@@ -44,7 +44,7 @@ export default function UpdateUserProfile() {
         // user.profileImage is a full GCS URL like:
         // https://storage.googleapis.com/coolie_bucket/images/xxx.webp
         const path = extractPathFromUrl(user.profileImage);
-        console.log("rrr::", path)
+
         if (path) {
           try {
             const signed = await getSignedReadUrl(path);

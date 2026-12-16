@@ -56,20 +56,6 @@ const {jobId}=params;
     }
   };
   
-  // const handleVerify = () => {
-  //   const code = otp.join("");
-  //   if (code === "482900") {
-  //     setVerified(true);
-  //     setTimeout(
-  //       () => router.push({ pathname: "/booking/", params }),
-  //       1200,
-  //     );
-  //   } else {
-  //     setError(true);
-  //     setOtp(["", "", "", "","",""]);
-  //     inputRefs.current[0]?.focus();
-  //   }
-  // };
 
   const isComplete = otp.join("").length === 6;
 

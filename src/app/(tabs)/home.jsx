@@ -278,7 +278,7 @@ export default function HomeScreen() {
         onPress={() =>
           router.push({
             pathname: "/booking/services",
-            params: { categoryId: cat.id, categoryName: cat.name },
+            params: { categoryId: cat.id, categoryName: cat.name }
           })
         }
         activeOpacity={0.7}
@@ -313,7 +313,8 @@ export default function HomeScreen() {
               {categoryEmojiMap[cat.icon] || "🛠️"}
             </Text>
           )}
-        </View>        <Text
+        </View>
+        <Text
           style={{
             fontSize: 10,
             fontWeight: "600",
