@@ -1,5 +1,5 @@
-import { useState } from "react";
-import {View,Text,TextInput,TouchableOpacity,ScrollView,Alert,ImageBackground,Dimensions,Platform} from "react-native";
+import { useState, useRef, useEffect } from "react";
+import {View,Text,TextInput,TouchableOpacity,ScrollView,Alert,ImageBackground,Dimensions,Platform,Keyboard,KeyboardAvoidingView} from "react-native";
 import { useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Image } from "expo-image";
@@ -19,6 +19,45 @@ export default function ProfileSetupScreen() {
   const [saving, setSaving] = useState(false);
   const [uploadingImage, setUploadingImage] = useState(false);
   
+  const scrollRef = useRef(null);
+  const emailRef = useRef(null);
+  const active = useRef(null);
+  const formY = useRef(0);
+  const fieldY = useRef({ name: 0, email: 0 });
+  const viewport = useRef(0);
+  const [keyboardOpen, setKeyboardOpen] = useState(false);
+
+  // Keep the active field in view even on a short landscape screen.
+  const revealField = () => {
+    const key = active.current;
+    if (!key || !keyboardOpen || !viewport.current) return;
+
+    // Show both fields together whenever the available space permits.
+    const target = key === "email" && viewport.current < 230 ? "email" : "name";
+    scrollRef.current?.scrollTo({
+      y: Math.max(0, formY.current + fieldY.current[target] - insets.top - 12),
+      animated: true,
+    });
+  };
+
+  useEffect(() => {
+    const show = Keyboard.addListener("keyboardDidShow", () => setKeyboardOpen(true));
+    const hide = Keyboard.addListener("keyboardDidHide", () => {
+      setKeyboardOpen(false);
+      scrollRef.current?.scrollTo({ y: 0, animated: true });
+    });
+    return () => {
+      show.remove();
+      hide.remove();
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!keyboardOpen) return;
+    const frame = requestAnimationFrame(revealField);
+    return () => cancelAnimationFrame(frame);
+  }, [keyboardOpen]);
+
   // Request permission and pick image
   const handlePickImage = async () => {
     try {
@@ -170,37 +209,50 @@ export default function ProfileSetupScreen() {
   const handleSkip = () => router.replace("/(tabs)/home");
 
   return (
-    <View style={{ flex: 1, backgroundColor: "#FFFFFF" }}>
-      {/* Half Screen Image - No gap at top */}
-      <ImageBackground
-        source={require("../../assets/images/loginbg1.jpg")}
-        style={{
-          height: height * 0.35,
-          width: "100%",
+    <KeyboardAvoidingView
+      style={{ flex: 1, backgroundColor: "#FFFFFF" }}
+      behavior={Platform.OS === "ios" ? "padding" : "height"}
+    >
+      <ScrollView
+        ref={scrollRef}
+        style={{ flex: 1 }}
+        contentContainerStyle={{ flexGrow: 1 }}
+        keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="on-drag"
+        showsVerticalScrollIndicator={false}
+        onLayout={(event) => {
+          viewport.current = event.nativeEvent.layout.height;
+          revealField();
         }}
-        resizeMode="cover"
+        onContentSizeChange={revealField}
       >
-        <View style={{ 
-          flex: 1, 
-          backgroundColor: "rgba(0,0,0,0.3)",
-        }} />
-      </ImageBackground>
-
-      {/* Form */}
-      <View
-        style={{
-          flex: 1,
-          marginTop: -30,
-          backgroundColor: "#FFFFFF",
-          borderTopLeftRadius: 30,
-          borderTopRightRadius: 30,
-          paddingHorizontal: 28,
-          paddingTop: 24,
-        }}
-      >
-        <ScrollView
-          showsVerticalScrollIndicator={false}
-          contentContainerStyle={{ paddingBottom: 20 }}
+        <ImageBackground
+          source={require("../../assets/images/loginbg1.jpg")}
+          style={{
+            height: keyboardOpen ? Math.max(insets.top + 42, height * 0.15) : height * 0.35,
+            width: "100%",
+          }}
+          resizeMode="cover"
+        >
+          <View style={{ 
+            flex: 1, 
+            backgroundColor: "rgba(0,0,0,0.3)",
+          }} />
+        </ImageBackground>
+  
+        {/* Form */}
+        <View
+          onLayout={(event) => { formY.current = event.nativeEvent.layout.y; }}
+          style={{
+            flex: 1,
+            marginTop: -30,
+            backgroundColor: "#FFFFFF",
+            borderTopLeftRadius: 30,
+            borderTopRightRadius: 30,
+            paddingHorizontal: 28,
+            paddingTop: 24,
+            paddingBottom: keyboardOpen ? 16 : Math.max(20, insets.bottom + 12),
+          }}
         >
           {/* Title in Form */}
           <Text
@@ -277,7 +329,10 @@ export default function ProfileSetupScreen() {
           </View>
 
           {/* Name Field */}
-          <View style={{ marginBottom: 20 }}>
+          <View
+            onLayout={(event) => { fieldY.current.name = event.nativeEvent.layout.y; }}
+            style={{ marginBottom: keyboardOpen ? 14 : 20 }}
+          >
             <Text
               style={{
                 fontSize: 14,
@@ -310,6 +365,13 @@ export default function ProfileSetupScreen() {
                 placeholder="Enter your full name"
                 placeholderTextColor="#9CA3AF"
                 value={name}
+                onFocus={() => {
+                  active.current = "name";
+                  revealField();
+                }}
+                returnKeyType="next"
+                blurOnSubmit={false}
+                onSubmitEditing={() => emailRef.current?.focus()}
                 onChangeText={setName}
               />
               {name.length > 2 && <Check size={18} color="#2ECC71" />}
@@ -317,7 +379,10 @@ export default function ProfileSetupScreen() {
           </View>
 
           {/* Email Field */}
-          <View style={{ marginBottom: 28 }}>
+          <View
+            onLayout={(event) => { fieldY.current.email = event.nativeEvent.layout.y; }}
+            style={{ marginBottom: keyboardOpen ? 14 : 28 }}
+          >
             <View
               style={{
                 flexDirection: "row",
@@ -367,7 +432,14 @@ export default function ProfileSetupScreen() {
                 placeholderTextColor="#9CA3AF"
                 keyboardType="email-address"
                 autoCapitalize="none"
+                ref={emailRef}
                 value={email}
+                onFocus={() => {
+                  active.current = "email";
+                  revealField();
+                }}
+                returnKeyType="done"
+                onSubmitEditing={() => Keyboard.dismiss()}
                 onChangeText={setEmail}
               />
               {email.includes("@") && (
@@ -413,8 +485,8 @@ export default function ProfileSetupScreen() {
               Skip for now →
             </Text>
           </TouchableOpacity>
-        </ScrollView>
-      </View>
-    </View>
+        </View>
+      </ScrollView>
+    </KeyboardAvoidingView>
   );
 }
