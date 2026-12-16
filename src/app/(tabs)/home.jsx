@@ -449,7 +449,7 @@ export default function HomeScreen() {
 
             <Text
               style={{
-                fontSize: 30,
+                fontSize: 20,
                 fontWeight: "900",
                 color: "#000",
                 marginTop: 2,
