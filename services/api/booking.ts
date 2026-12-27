@@ -114,13 +114,14 @@ export const updateBooking = (
   client.put(`/bookings/${id}`, data);
 
 /**
- * Cancel a booking with reason (authenticated user)
+ * Cancel a booking
+ * @param {number|string} bookingId
+ * @param {{ reason: string, reasonDetails?: string, refundAmount?: number }} payload
  */
-export const cancelBooking = (
-  id: number,
-  reason?: string
-): Promise<BookingResponse> =>
-  client.put(`/bookings/${id}/cancel`, { reason });
+export const cancelBooking = async (bookingId:number, payload:any) => {
+  const res = await client.patch(`/bookings/${bookingId}/cancel`, payload);
+  return res.data;
+};
 
 /**
  * Update group for a booking (authenticated user)

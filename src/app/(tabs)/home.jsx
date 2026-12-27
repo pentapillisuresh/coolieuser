@@ -15,7 +15,7 @@ import { createRefer } from '../../../services/api/referral'
 import { registerDeviceToken, testNotification } from '../../../services/api/auth'
 import promotionImage from '../../../assets/images/homepercentage.png'
 import { getUser } from "../../utils/storage";
-import getFcmToken from "../../utils/fcmToken";
+import { getFCMToken } from "../../utils/fcmToken";
 import messaging from '@react-native-firebase/messaging';
 import { getSignedReadUrl } from "../../../services/api/upload";
 import AsyncStorage from "@react-native-async-storage/async-storage";
@@ -82,7 +82,7 @@ export default function HomeScreen() {
     registerUserDeviceToken();
     // 3. Foreground message handler
     const unsubscribe = messaging().onMessage(async remoteMessage => {
-      Alert.alert('New Notification!', remoteMessage.notification?.body);
+      console.log('New Notification!', remoteMessage.notification?.body);
     });
     return unsubscribe;
   }, []);
@@ -90,14 +90,15 @@ export default function HomeScreen() {
   const trackReferral = async (userID) => {
     //   if (referralTrackedRef.current) return;
     // referralTrackedRef.current = true;
-
+console.log("rrr")
     try {
       // 1. Only run if the user is logged in
       if (!userData?.id) return;
 
       // 2. Check if a referrer ID was captured at install time
       const pendingReferrerId = await AsyncStorage.getItem("pending_referrer_id");
-
+      console.log("pendingReferrerId::", pendingReferrerId)
+      Alert.alert("pendingReferrerId::", pendingReferrerId);
       // 3. If nothing is pending, exit early
       if (!pendingReferrerId) return;
 
@@ -129,8 +130,8 @@ export default function HomeScreen() {
 
 
 
-  const registerUserDeviceToken = async () => {
-    const deviceToken = await getFcmToken();
+   const registerUserDeviceToken = async () => {
+    const deviceToken = await getFCMToken();
 
     const deviceType = Platform.OS;
     const res = await registerDeviceToken(deviceToken, deviceType);

@@ -5,7 +5,8 @@ import { useRouter, useLocalSearchParams } from "expo-router";
 import Icon from "react-native-vector-icons/Feather";
 import Icon2 from "react-native-vector-icons/MaterialIcons";
 import Icon3 from "react-native-vector-icons/FontAwesome5";
-import { getJobById } from "../../../services/api/job";
+import { disputeJob, getJobById } from "../../../services/api/job";
+import RaiseIssueModal from "../../components/RaiseIssueModal";
 
 export default function CompletedScreen() {
   const insets = useSafeAreaInsets();
@@ -15,6 +16,10 @@ export default function CompletedScreen() {
   const [job, setJob] = useState(null);
   const [worker, setWorker] = useState(null);
   const [loading, setLoading] = useState(true);
+
+  // ─── Dispute state ───
+  const [showIssueModal, setShowIssueModal] = useState(false);
+  const [disputing, setDisputing] = useState(false);
 
   const jobId = params?.jobId;
 
@@ -79,23 +84,45 @@ export default function CompletedScreen() {
     });
   };
 
-  // ─── Raise an issue ───────────────────────────────────────
+  // ─── Open the reason modal ────────────────────────────────
   const handleRaiseIssue = () => {
-    Alert.alert(
-      "Raise an Issue",
-      "Our support team will contact you within 2 hours.",
-      [
-        { text: "Cancel", style: "cancel" },
-        {
-          text: "Submit",
-          onPress: () =>
-            router.push({
-              pathname: "/support",
-              params: { jobId, bookingId: job?.bookingId },
-            }),
-        },
-      ]
-    );
+    if (!job?.id) {
+      Alert.alert("Error", "Job not loaded yet.");
+      return;
+    }
+    setShowIssueModal(true);
+  };
+
+  // ─── Submit the dispute to the backend ────────────────────
+  const handleSubmitDispute = async (reason) => {
+    try {
+      setDisputing(true);
+      await disputeJob(job.id, { reason, raisedBy: "customer" });
+
+      setShowIssueModal(false);
+
+      Alert.alert(
+        "Issue Reported",
+        "Your issue has been submitted. Our support team will review it and contact you shortly.",
+        [
+          {
+            text: "OK",
+            onPress: () =>
+              router.replace({
+                pathname: "/(tabs)/home",
+              }),
+          },
+        ]
+      );
+    } catch (err) {
+      const msg =
+        err?.response?.data?.error ||
+        err?.response?.data?.message ||
+        "Failed to raise issue. Please try again.";
+      Alert.alert("Error", msg);
+    } finally {
+      setDisputing(false);
+    }
   };
 
   // ─── Loading state ────────────────────────────────────────
@@ -488,6 +515,18 @@ export default function CompletedScreen() {
 
         <View style={{ height: 20 }} />
       </ScrollView>
+      {/* Raise Issue Modal */}
+       <RaiseIssueModal
+        visible={showIssueModal}
+        onClose={() => setShowIssueModal(false)}
+        onSubmit={handleSubmitDispute}
+        loading={disputing}
+        workerName={workerName}
+        title="Raise an Issue"
+        subtitle={`Tell us what went wrong with the work${workerName ? ` by ${workerName}` : ""}. Our team will review it and raise a refund request.`}
+        submitLabel="Submit Issue"
+        placeholder="e.g. Work is incomplete, damaged property, not as described..."
+      />
     </View>
   );
 }

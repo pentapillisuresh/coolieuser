@@ -1,16 +1,24 @@
-import { useEffect, useState, useCallback, useRef } from "react";
-import { View, Text, ScrollView, TouchableOpacity, Alert, StatusBar, ActivityIndicator, Linking, Modal, TextInput, FlatList, KeyboardAvoidingView, Platform, Dimensions } from "react-native";
+import { useEffect, useState, useCallback, useRef, useMemo } from "react";
+import {
+  View, Text, ScrollView, TouchableOpacity, Alert, StatusBar, ActivityIndicator, Linking, Modal, TextInput, FlatList, KeyboardAvoidingView, Platform, Dimensions,
+} from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useRouter, useLocalSearchParams } from "expo-router";
 import Icon from "react-native-vector-icons/Feather";
 import Icon2 from "react-native-vector-icons/MaterialIcons";
 import Icon3 from "react-native-vector-icons/FontAwesome5";
-import MapView, { Marker } from "react-native-maps";
+import Icon4 from "react-native-vector-icons/MaterialCommunityIcons";
+import MapView, { Marker, Polyline, PROVIDER_GOOGLE } from "react-native-maps";
 import * as Location from "expo-location";
-import { getMessages, markAsRead, sendMessage as sendMessageApi } from "../../../services/api/chat";
-import { getBookingById } from "../../../services/api/booking";
+
+import { getMessages, markAsRead } from "../../../services/api/chat";
+import { cancelBooking, getBookingById } from "../../../services/api/booking";
 import { useBookingTracking } from "../../hooks/useBookingTracking";
 import { socketService } from "../../../services/websocket/socket";
+import { cancelJob, disputeJob } from "../../../services/api/job";
+import RaiseIssueModal from "../../components/RaiseIssueModal";
+
+const { width } = Dimensions.get("window");
 
 // ─── Progress Steps ─────────────────────────────────────────────
 const STATUS_STEPS = [
@@ -29,7 +37,6 @@ const getStatusIndex = (status) => {
   return idx >= 0 ? idx : 0;
 };
 
-// ─── Status Config ──────────────────────────────────────────────
 const STATUS_CONFIG = {
   pending: { label: "Pending", color: "#6B7280", bg: "#F3F4F6" },
   assigned: { label: "Worker Assigned", color: "#2563EB", bg: "#DBEAFE" },
@@ -42,13 +49,60 @@ const STATUS_CONFIG = {
   cancelled: { label: "Cancelled", color: "#DC2626", bg: "#FEE2E2" },
 };
 
+// ─── Dark map style (Uber-like) ─────────────────────────────────
+const DARK_MAP_STYLE = [
+  { elementType: "geometry", stylers: [{ color: "#1d1d1d" }] },
+  { elementType: "labels.text.fill", stylers: [{ color: "#8a8a8a" }] },
+  { elementType: "labels.text.stroke", stylers: [{ color: "#1d1d1d" }] },
+  { featureType: "administrative", elementType: "geometry", stylers: [{ color: "#2a2a2a" }] },
+  { featureType: "poi", stylers: [{ visibility: "on" }, { color: "#2b2b2b" }] },
+  { featureType: "poi", elementType: "labels.text.fill", stylers: [{ color: "#6c6c6c" }] },
+  { featureType: "poi.park", elementType: "geometry", stylers: [{ color: "#232323" }] },
+  { featureType: "road", elementType: "geometry", stylers: [{ color: "#383838" }] },
+  { featureType: "road", elementType: "geometry.stroke", stylers: [{ color: "#1e1e1e" }] },
+  { featureType: "road", elementType: "labels.text.fill", stylers: [{ color: "#8a8a8a" }] },
+  { featureType: "road.highway", elementType: "geometry", stylers: [{ color: "#4b4b4b" }] },
+  { featureType: "road.highway", elementType: "geometry.stroke", stylers: [{ color: "#2a2a2a" }] },
+  { featureType: "transit", elementType: "geometry", stylers: [{ color: "#2a2a2a" }] },
+  { featureType: "water", elementType: "geometry", stylers: [{ color: "#0e1626" }] },
+  { featureType: "water", elementType: "labels.text.fill", stylers: [{ color: "#4e6d70" }] },
+];
+
+// ─── Route helpers ──────────────────────────────────────────────
+const GOOGLE_KEY = process.env.EXPO_PUBLIC_GOOGLE_MAPS_API_KEY;
+
+const decodePolyline = (encoded) => {
+  let index = 0, lat = 0, lng = 0;
+  const path = [];
+  while (index < encoded.length) {
+    let b, shift = 0, result = 0;
+    do { b = encoded.charCodeAt(index++) - 63; result |= (b & 0x1f) << shift; shift += 5; } while (b >= 0x20);
+    lat += result & 1 ? ~(result >> 1) : result >> 1;
+    shift = 0; result = 0;
+    do { b = encoded.charCodeAt(index++) - 63; result |= (b & 0x1f) << shift; shift += 5; } while (b >= 0x20);
+    lng += result & 1 ? ~(result >> 1) : result >> 1;
+    path.push({ latitude: lat / 1e5, longitude: lng / 1e5 });
+  }
+  return path;
+};
+
+const haversine = (lat1, lon1, lat2, lon2) => {
+  const R = 6371000;
+  const toRad = (d) => (d * Math.PI) / 180;
+  const dLat = toRad(lat2 - lat1);
+  const dLon = toRad(lon2 - lon1);
+  const a =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) ** 2;
+  return 2 * R * Math.asin(Math.sqrt(a));
+};
+
 export default function BookingDetailsScreen() {
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const params = useLocalSearchParams();
   const bookingId = params.bookingId?.toString() || "";
-
-
+  const [showIssueModal, setShowIssueModal] = useState(false);
   // State
   const [booking, setBooking] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -60,18 +114,27 @@ export default function BookingDetailsScreen() {
   const [chatLoading, setChatLoading] = useState(false);
   const [unreadCount, setUnreadCount] = useState(0);
   const [sending, setSending] = useState(false);
+  const [disputing, setDisputing] = useState(false);
+
+  // Route + ETA state
+  const [routeCoords, setRouteCoords] = useState([]);
+  const [routeMeta, setRouteMeta] = useState(null);   // { distanceM, durationS }
+  const [hasFitted, setHasFitted] = useState(false);
 
   const flatListRef = useRef(null);
+  const mapRef = useRef(null);
+  const lastRouteFetchRef = useRef(0);
 
   // ─── Real-time Socket Hook ───
-  const { workerLocation, jobStatus, isConnected } = useBookingTracking(bookingId ? Number(bookingId) : undefined);
-  // Derived values
+  const { workerLocation, jobStatus, isConnected } = useBookingTracking(
+    bookingId ? Number(bookingId) : undefined,
+  );
+
   const worker = booking?.Job?.Worker;
   const currentUserId = booking?.userId;
-  console.log("currentUserId::", currentUserId)
   const workerUser = worker?.User;
 
-  // Use socket status if available, else fallback to REST status
+  // Normalize status
   const rawStatus = jobStatus?.bookingStatus || jobStatus?.jobStatus || booking?.status || "pending";
   const bookingStatus = rawStatus.replace(/-/g, "_");
   const statusConf = STATUS_CONFIG[bookingStatus] || STATUS_CONFIG.pending;
@@ -80,6 +143,8 @@ export default function BookingDetailsScreen() {
   const canChat = ["assigned", "accepted", "on_the_way", "arrived", "in_progress"].includes(bookingStatus);
   const showArrivedButton = bookingStatus === "on_the_way";
   const showContinueButton = ["arrived", "in_progress", "completed", "payment-pending"].includes(bookingStatus);
+  const showTracking = bookingStatus === "on_the_way";
+  const showPaymentPaid = bookingStatus === "payment-paid";
 
   // ─── Load Booking Data ─────────────────────────────────────
   const loadBooking = useCallback(async () => {
@@ -87,10 +152,13 @@ export default function BookingDetailsScreen() {
     try {
       const response = await getBookingById(Number(bookingId));
       setBooking(response.data);
-      console.log("booking loc::",)
-      const latitude = response.data.latitude
-      const longitude = response.data.longitude
-      setAddressLocation({ latitude, longitude })
+
+      if (response.data?.latitude && response.data?.longitude) {
+        setAddressLocation({
+          latitude: Number(response.data.latitude),
+          longitude: Number(response.data.longitude),
+        });
+      }
     } catch (error) {
       console.error("Failed to fetch booking:", error);
     } finally {
@@ -98,11 +166,9 @@ export default function BookingDetailsScreen() {
     }
   }, [bookingId]);
 
-  useEffect(() => {
-    loadBooking();
-  }, [loadBooking]);
+  useEffect(() => { loadBooking(); }, [loadBooking]);
 
-  // ─── Sync Socket Status to Booking State ───────────────────
+  // ─── Sync Socket Status ────────────────────────────────────
   useEffect(() => {
     if (!jobStatus) return;
     setBooking((prev) => {
@@ -111,7 +177,69 @@ export default function BookingDetailsScreen() {
     });
   }, [jobStatus]);
 
-  // ─── Chat history loader ───────────────────────────────────
+  // ─── Fetch route worker → pickup ───────────────────────────
+  const fetchRoute = useCallback(async (origin, dest) => {
+    if (!GOOGLE_KEY || !origin || !dest) return;
+
+    // Throttle: at most one call per 15 seconds
+    const now = Date.now();
+    if (now - lastRouteFetchRef.current < 15000) return;
+    lastRouteFetchRef.current = now;
+
+    try {
+      const url = `https://maps.googleapis.com/maps/api/directions/json?origin=${origin.latitude},${origin.longitude}&destination=${dest.latitude},${dest.longitude}&mode=driving&key=${GOOGLE_KEY}`;
+      const res = await fetch(url);
+      const json = await res.json();
+
+      if (json.status !== "OK" || !json.routes?.length) return;
+
+      const leg = json.routes[0].legs?.[0];
+      const points = json.routes[0].overview_polyline?.points;
+      if (!leg || !points) return;
+
+      setRouteCoords(decodePolyline(points));
+      setRouteMeta({
+        distanceM: leg.distance?.value || 0,
+        durationS: leg.duration?.value || 0,
+      });
+    } catch (err) {
+      console.warn("Route fetch error:", err);
+    }
+  }, []);
+
+  // ─── Fetch route whenever worker location changes ──────────
+  useEffect(() => {
+    if (!showTracking) return;
+    if (!workerLocation || !addressLocation) return;
+
+    fetchRoute(
+      { latitude: workerLocation.latitude, longitude: workerLocation.longitude },
+      addressLocation,
+    );
+  }, [workerLocation, addressLocation, showTracking, fetchRoute]);
+
+  // ─── Fit map to worker + pickup (once) ─────────────────────
+  useEffect(() => {
+    if (hasFitted || !mapRef.current) return;
+    if (!workerLocation || !addressLocation) return;
+
+    setHasFitted(true);
+    setTimeout(() => {
+      mapRef.current?.fitToCoordinates(
+        [
+          { latitude: workerLocation.latitude, longitude: workerLocation.longitude },
+          addressLocation,
+          ...routeCoords,
+        ],
+        {
+          edgePadding: { top: 60, right: 60, bottom: 60, left: 60 },
+          animated: true,
+        },
+      );
+    }, 300);
+  }, [workerLocation, addressLocation, routeCoords, hasFitted]);
+
+  // ─── Chat logic (unchanged) ────────────────────────────────
   const loadChatHistory = useCallback(async () => {
     if (!bookingId) return;
     setChatLoading(true);
@@ -119,8 +247,6 @@ export default function BookingDetailsScreen() {
       const res = await getMessages(Number(bookingId), { page: 1, limit: 100 });
       const items = res?.data?.data?.items || [];
       setMessages(items);
-
-      // Mark everything as read
       await markAsRead(Number(bookingId)).catch(() => { });
       setUnreadCount(0);
     } catch (err) {
@@ -130,39 +256,27 @@ export default function BookingDetailsScreen() {
     }
   }, [bookingId]);
 
-  // ─── Unread counter (on mount + when socket pushes messages) ───
   useEffect(() => {
     if (!bookingId) return;
     const loadUnread = async () => {
       try {
         const res = await getMessages(Number(bookingId), { page: 1, limit: 100 });
         const items = res?.data?.data?.items || [];
-        const unread = items.filter(
-          (m) => m.senderId !== currentUserId && !m.readAt,
-        ).length;
+        const unread = items.filter((m) => m.senderId !== currentUserId && !m.readAt).length;
         setUnreadCount(unread);
       } catch { /* silent */ }
     };
     loadUnread();
   }, [bookingId, currentUserId]);
 
-  // ─── Listen to real-time chat messages ─────────────────────
   useEffect(() => {
     const unsub = socketService.on("chat-message", async (data) => {
       if (Number(data.bookingId) !== Number(bookingId)) return;
-
-      // Dedupe (in case history already contained this)
       setMessages((prev) => {
         if (prev.some((m) => m.id && m.id === data.id)) return prev;
         return [...prev, data];
       });
-
-      // If chat is not open → increment unread badge
-      if (!showChat && data.senderId !== currentUserId) {
-        setUnreadCount((n) => n + 1);
-      }
-
-      // If chat is open and I'm not the sender → mark as read
+      if (!showChat && data.senderId !== currentUserId) setUnreadCount((n) => n + 1);
       if (showChat && data.senderId !== currentUserId) {
         await markAsRead(Number(bookingId)).catch(() => { });
       }
@@ -170,22 +284,18 @@ export default function BookingDetailsScreen() {
     return unsub;
   }, [bookingId, showChat, currentUserId]);
 
-  // ─── Auto-scroll to latest message ─────────────────────────
   useEffect(() => {
     if (showChat && messages.length > 0) {
-      setTimeout(() => {
-        flatListRef.current?.scrollToEnd({ animated: true });
-      }, 100);
+      setTimeout(() => flatListRef.current?.scrollToEnd({ animated: true }), 100);
     }
   }, [messages, showChat]);
 
-  // ─── Opening the chat modal triggers history fetch + read ───
   const openChat = async () => {
     setShowChat(true);
     await loadChatHistory();
   };
 
-  // ─── CUSTOMER LOCATION TRACKING ─────────────────────────────
+  // ─── Customer location tracking (unchanged) ────────────────
   useEffect(() => {
     if (bookingStatus !== "on_the_way" || !isConnected || !bookingId) return;
 
@@ -203,27 +313,22 @@ export default function BookingDetailsScreen() {
             if (cancelled) return;
             const { latitude, longitude } = location.coords;
             setUserLocation({ latitude, longitude });
-
-            // Send customer location to backend (so worker can see it if needed)
             socketService.updateUserLocation(Number(bookingId), latitude, longitude);
-          }
+          },
         );
-
-        if (cancelled) { subscription.remove(); return; }
       } catch (error) {
         console.warn("CUSTOMER LOCATION ERROR:", error);
       }
     };
 
     startWatching();
-
     return () => {
       cancelled = true;
       if (subscription) subscription.remove();
     };
   }, [bookingStatus, bookingId, isConnected]);
 
-  // ─── Chat ──────────────────────────────────────────────────
+  // ─── Chat send ─────────────────────────────────────────────
   const handleSendMessage = async () => {
     const message = messageText.trim();
     if (!message) return;
@@ -237,11 +342,75 @@ export default function BookingDetailsScreen() {
       setSending(false);
     }
   };
+
   // ─── Handlers ──────────────────────────────────────────────
   const handleCall = () => {
     const phone = workerUser?.mobile;
     if (phone) Linking.openURL(`tel:${phone}`);
     else Alert.alert("No phone number available");
+  };
+
+  // ─── Open the cancel/issue reason modal ────────────────────
+  const handleCancel = () => {
+    if (!booking?.id) {
+      Alert.alert("Error", "Booking not loaded yet.");
+      return;
+    }
+    // Guard against non-cancellable statuses on the client too
+    const nonCancellable = ["in_progress", "completed", "payment_pending", "payment-pending"];
+    if (nonCancellable.includes(bookingStatus)) {
+      Alert.alert(
+        "Cannot Cancel",
+        "This booking can no longer be cancelled because the work has already started or completed."
+      );
+      return;
+    }
+    setShowIssueModal(true);
+  };
+
+  // ─── Submit the booking cancellation ───────────────────────
+  const handleSubmitCancel = async (reason) => {
+    try {
+      setDisputing(true);
+
+      // Calls PATCH /bookings/:id/cancel  with { reason, reasonDetails }
+      // Backend (cancelBookingWithReason) will:
+      //   1. Mark booking CANCELLED
+      //   2. Cancel any active Job
+      //   3. Raise a Refund request for the refundable amount
+      const res = await cancelBooking(Number(booking.id), {
+        reason,
+        reasonDetails: null,
+      });
+
+      setShowIssueModal(false);
+
+      const refund = res?.data?.data?.refund || res?.data?.refund;
+
+      Alert.alert(
+        "Booking Cancelled",
+        refund
+          ? `Your booking has been cancelled. A refund of ₹${Number(refund.amount).toLocaleString(
+            "en-IN"
+          )} has been requested and is pending review.`
+          : "Your booking has been cancelled.",
+        [
+          {
+            text: "OK",
+            onPress: () =>
+              router.replace({ pathname: "/(tabs)/home" }),
+          },
+        ]
+      );
+    } catch (err) {
+      const msg =
+        err?.response?.data?.error ||
+        err?.response?.data?.message ||
+        "Failed to cancel booking. Please try again.";
+      Alert.alert("Error", msg);
+    } finally {
+      setDisputing(false);
+    }
   };
 
   const handleContinue = () => {
@@ -252,13 +421,63 @@ export default function BookingDetailsScreen() {
       case "in_progress":
         router.push({ pathname: "/booking/in-progress", params: { jobData: JSON.stringify(booking?.Job) } });
         break;
-      case "completed":
-      case "payment-pending":
-        break;
     }
   };
 
-  // ─── Loading / Error States ────────────────────────────────
+  const recenterMap = () => {
+    if (!mapRef.current || !workerLocation || !addressLocation) return;
+    mapRef.current.fitToCoordinates(
+      [
+        { latitude: workerLocation.latitude, longitude: workerLocation.longitude },
+        addressLocation,
+        ...routeCoords,
+      ],
+      {
+        edgePadding: { top: 60, right: 60, bottom: 60, left: 60 },
+        animated: true,
+      },
+    );
+  };
+
+  // ─── Live distance + ETA text (from route) ─────────────────
+  const distanceText = useMemo(() => {
+    if (routeMeta?.distanceM) {
+      const m = routeMeta.distanceM;
+      return m < 1000 ? `${Math.round(m)} meters` : `${(m / 1000).toFixed(1)} km`;
+    }
+    // Fallback: haversine
+    if (workerLocation && addressLocation) {
+      const m = haversine(
+        workerLocation.latitude,
+        workerLocation.longitude,
+        addressLocation.latitude,
+        addressLocation.longitude,
+      );
+      return m < 1000 ? `${Math.round(m)} meters` : `${(m / 1000).toFixed(1)} km`;
+    }
+    return "—";
+  }, [routeMeta, workerLocation, addressLocation]);
+
+  const etaText = useMemo(() => {
+    if (routeMeta?.durationS) {
+      const mins = Math.max(1, Math.round(routeMeta.durationS / 60));
+      return `${mins} min`;
+    }
+    if (workerLocation && addressLocation) {
+      const m = haversine(
+        workerLocation.latitude,
+        workerLocation.longitude,
+        addressLocation.latitude,
+        addressLocation.longitude,
+      );
+      // ~25 km/h average
+      const mins = Math.max(1, Math.round((m / 1000) / 25 * 60));
+      return `${mins} min`;
+    }
+    return "—";
+  }, [routeMeta, workerLocation, addressLocation]);
+
+  // ─── Loading / Error ───────────────────────────────────────
   if (loading) {
     return (
       <View style={{ flex: 1, justifyContent: "center", alignItems: "center", backgroundColor: "#F3F8EF" }}>
@@ -344,49 +563,281 @@ export default function BookingDetailsScreen() {
                 )}
               </TouchableOpacity>
             )}
-
-            {bookingStatus === "on_the_way" && (
-              <TouchableOpacity
-                onPress={() => {
-                  if (!workerLocation) return Alert.alert("Tracking", "Waiting for worker location...");
-                  // If you have a live tracking screen with route:
-                  // router.push({ pathname: "../LiveTrackingScreen", params: { bookingId, userLat, userLng } });
-                }}
-                style={{ flex: 1, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, backgroundColor: "#EDE9FE", borderRadius: 50, paddingVertical: 13 }}
-              >
-                <Icon3 name="map-marked-alt" size={18} color="#7C3AED" />
-                <Text style={{ fontSize: 14, fontWeight: "800", color: "#7C3AED" }}>Track</Text>
-              </TouchableOpacity>
-            )}
           </View>
         </View>
 
-        {/* Live Tracking Map */}
-        {bookingStatus === "on_the_way" && (
-          <View style={{ backgroundColor: "#FFFFFF", borderRadius: 20, padding: 8, shadowColor: "#000", shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.05, shadowRadius: 8, elevation: 3 }}>
-            <Text style={{ fontSize: 14, fontWeight: "800", color: "#1F2937", margin: 8 }}>Live Worker Location</Text>
+        {/* ═══════════════════════════════════════════════════════
+            LIVE TRACKING SECTION — Uber-style
+        ═══════════════════════════════════════════════════════ */}
+        {showTracking && (
+          <View style={{
+            backgroundColor: "#111",
+            borderRadius: 24,
+            overflow: "hidden",
+            shadowColor: "#000",
+            shadowOffset: { width: 0, height: 6 },
+            shadowOpacity: 0.25,
+            shadowRadius: 16,
+            elevation: 10,
+          }}>
+            {/* Map */}
+            <View style={{ height: 280, position: "relative" }}>
+              {workerLocation && addressLocation ? (
+                <MapView
+                  ref={mapRef}
+                  provider={PROVIDER_GOOGLE}
+                  style={{ flex: 1 }}
+                  initialRegion={{
+                    latitude:
+                      (workerLocation.latitude + addressLocation.latitude) / 2,
+                    longitude:
+                      (workerLocation.longitude + addressLocation.longitude) / 2,
+                    latitudeDelta: 0.02,
+                    longitudeDelta: 0.02,
+                  }}
+                  customMapStyle={DARK_MAP_STYLE}
+                  showsUserLocation={false}
+                  showsMyLocationButton={false}
+                  toolbarEnabled={false}
+                  loadingEnabled
+                  loadingIndicatorColor="#FF6B35"
+                  loadingBackgroundColor="#111"
+                >
+                  {/* Route polyline */}
+                  {routeCoords.length > 1 && (
+                    <>
+                      <Polyline
+                        coordinates={routeCoords}
+                        strokeWidth={7}
+                        strokeColor="rgba(255,255,255,0.15)"
+                      />
+                      <Polyline
+                        coordinates={routeCoords}
+                        strokeWidth={4}
+                        strokeColor="#FFFFFF"
+                        lineCap="round"
+                        lineJoin="round"
+                      />
+                    </>
+                  )}
 
-            {workerLocation ? (
-              <MapView
-                style={{ width: "100%", height: 220, borderRadius: 16 }}
-                // If workerLocation updates, the map will snap to it automatically via `key` change trick
-                // or we use `animateToRegion` via a ref. For simplicity, `region` prop is unmanaged but initialRegion is set.
-                initialRegion={{
-                  latitude: workerLocation.latitude,
-                  longitude: workerLocation.longitude,
-                  latitudeDelta: 0.02,
-                  longitudeDelta: 0.02,
+                  {/* Worker marker — vehicle icon */}
+                  <Marker
+                    coordinate={{
+                      latitude: workerLocation.latitude,
+                      longitude: workerLocation.longitude,
+                    }}
+                    anchor={{ x: 0.5, y: 0.5 }}
+                  >
+                    <View style={{
+                      width: 44, height: 44, borderRadius: 12,
+                      backgroundColor: "#FACC15",
+                      alignItems: "center", justifyContent: "center",
+                      borderWidth: 3, borderColor: "#111",
+                      shadowColor: "#000", shadowOpacity: 0.5,
+                      shadowRadius: 6, shadowOffset: { width: 0, height: 3 },
+                      elevation: 8,
+                    }}>
+                      <Icon4 name="bike-fast" size={22} color="#111" />
+                    </View>
+                  </Marker>
+
+                  {/* Pickup marker */}
+                  <Marker
+                    coordinate={addressLocation}
+                    anchor={{ x: 0.5, y: 0.5 }}
+                  >
+                    <View style={{ alignItems: "center" }}>
+                      <View style={{
+                        width: 20, height: 20, borderRadius: 10,
+                        backgroundColor: "#FFFFFF",
+                        alignItems: "center", justifyContent: "center",
+                        borderWidth: 3, borderColor: "#111",
+                      }}>
+                        <View style={{
+                          width: 6, height: 6, borderRadius: 3,
+                          backgroundColor: "#111",
+                        }} />
+                      </View>
+                      <View style={{
+                        backgroundColor: "#111",
+                        paddingHorizontal: 10, paddingVertical: 4,
+                        borderRadius: 8,
+                        marginTop: 6,
+                        borderWidth: 1, borderColor: "rgba(255,255,255,0.15)",
+                      }}>
+                        <Text style={{ color: "#FFFFFF", fontSize: 11, fontWeight: "700" }}>
+                          Pickup spot
+                        </Text>
+                      </View>
+                    </View>
+                  </Marker>
+                </MapView>
+              ) : (
+                <View style={{
+                  flex: 1, alignItems: "center", justifyContent: "center",
+                  backgroundColor: "#1a1a1a",
+                }}>
+                  <ActivityIndicator color="#FF6B35" />
+                  <Text style={{ color: "#FFFFFF", marginTop: 10, fontSize: 12 }}>
+                    Waiting for worker to start journey...
+                  </Text>
+                </View>
+              )}
+
+              {/* Distance bubble — top-right */}
+              {workerLocation && addressLocation && (
+                <View style={{
+                  position: "absolute",
+                  top: 12, right: 12,
+                  backgroundColor: "#111",
+                  paddingHorizontal: 12, paddingVertical: 6,
+                  borderRadius: 20,
+                  borderWidth: 1, borderColor: "rgba(255,255,255,0.15)",
+                }}>
+                  <Text style={{ color: "#FFFFFF", fontSize: 13, fontWeight: "800" }}>
+                    {distanceText}
+                  </Text>
+                </View>
+              )}
+
+              {/* Live indicator — top-left */}
+              {workerLocation && (
+                <View style={{
+                  position: "absolute",
+                  top: 12, left: 12,
+                  flexDirection: "row", alignItems: "center", gap: 6,
+                  backgroundColor: "rgba(16,185,129,0.9)",
+                  paddingHorizontal: 10, paddingVertical: 5,
+                  borderRadius: 20,
+                }}>
+                  <View style={{
+                    width: 6, height: 6, borderRadius: 3,
+                    backgroundColor: "#FFFFFF",
+                  }} />
+                  <Text style={{ color: "#FFFFFF", fontSize: 10, fontWeight: "800", letterSpacing: 0.5 }}>
+                    LIVE
+                  </Text>
+                </View>
+              )}
+
+              {/* Recenter button — bottom-right */}
+              <TouchableOpacity
+                onPress={recenterMap}
+                style={{
+                  position: "absolute",
+                  bottom: 12, right: 12,
+                  width: 44, height: 44, borderRadius: 22,
+                  backgroundColor: "#111",
+                  alignItems: "center", justifyContent: "center",
+                  borderWidth: 1, borderColor: "rgba(255,255,255,0.15)",
+                  shadowColor: "#000", shadowOpacity: 0.5,
+                  shadowRadius: 6, shadowOffset: { width: 0, height: 2 },
+                  elevation: 6,
                 }}
               >
-                {addressLocation && <Marker coordinate={addressLocation} title="You" pinColor="#17381B" />}
-                <Marker coordinate={workerLocation} title={workerUser?.name || "Worker"} pinColor="#2ECC71" />
-              </MapView>
-            ) : (
-              <View style={{ height: 220, justifyContent: "center", alignItems: "center" }}>
-                <ActivityIndicator color="#17381B" />
-                <Text style={{ marginTop: 8, color: "#6B7280" }}>Waiting for worker location...</Text>
+                <Icon name="crosshair" size={18} color="#FFFFFF" />
+              </TouchableOpacity>
+
+              {/* Live pulse — bottom-left */}
+              {workerLocation && (
+                <View style={{
+                  position: "absolute",
+                  bottom: 12, left: 12,
+                  width: 44, height: 44, borderRadius: 22,
+                  backgroundColor: "#111",
+                  alignItems: "center", justifyContent: "center",
+                  borderWidth: 1, borderColor: "rgba(255,255,255,0.15)",
+                }}>
+                  <Icon3 name="satellite-dish" size={16} color="#FFFFFF" />
+                </View>
+              )}
+            </View>
+
+            {/* Bottom sheet with ETA + details */}
+            <View style={{
+              backgroundColor: "#111",
+              padding: 20,
+              borderTopLeftRadius: 24,
+              borderTopRightRadius: 24,
+              marginTop: -20,
+            }}>
+              {/* ETA */}
+              <View style={{ alignItems: "center", marginBottom: 16 }}>
+                <Text style={{ color: "#FFFFFF", fontSize: 22, fontWeight: "900" }}>
+                  Pick-up in {etaText}
+                </Text>
+                <Text style={{ color: "rgba(255,255,255,0.5)", fontSize: 12, marginTop: 4 }}>
+                  {workerUser?.name || "Worker"} is on the way
+                </Text>
               </View>
-            )}
+
+              {/* PIN / OTP banner */}
+              {booking?.Job?.confirmationOtp && (
+                <View style={{
+                  flexDirection: "row", alignItems: "center",
+                  backgroundColor: "#2563EB",
+                  borderRadius: 14,
+                  padding: 14,
+                  marginBottom: 12,
+                }}>
+                  <Icon4 name="dots-grid" size={22} color="#FFFFFF" />
+                  <Text style={{
+                    color: "#FFFFFF", fontSize: 13, fontWeight: "700",
+                    marginLeft: 12, flex: 1,
+                  }}>
+                    Your PIN
+                  </Text>
+                  <Text style={{
+                    color: "#FFFFFF", fontSize: 30, fontWeight: "900",
+                    letterSpacing: 6,
+                  }}>
+                    {booking.Job.confirmationOtp}
+                  </Text>
+                </View>
+              )}
+
+              {/* Auto details card */}
+              <View style={{
+                backgroundColor: "#1a1a1a",
+                borderRadius: 16,
+                padding: 16,
+                borderWidth: 1, borderColor: "rgba(255,255,255,0.08)",
+              }}>
+                <Text style={{
+                  color: "rgba(255,255,255,0.5)",
+                  fontSize: 11, fontWeight: "700",
+                  letterSpacing: 1, textTransform: "uppercase",
+                }}>
+                  {worker?.profession || "Service"}
+                </Text>
+                <Text style={{
+                  color: "#FFFFFF", fontSize: 17, fontWeight: "800",
+                  marginTop: 4,
+                }}>
+                  Meet at the pickup point
+                </Text>
+                <View style={{
+                  flexDirection: "row", alignItems: "center", gap: 6,
+                  marginTop: 10,
+                }}>
+                  <View style={{
+                    backgroundColor: "#DCFCE7",
+                    paddingHorizontal: 8, paddingVertical: 3,
+                    borderRadius: 6,
+                  }}>
+                    <Text style={{
+                      color: "#16A34A", fontSize: 10, fontWeight: "800",
+                    }}>
+                      {booking.paymentStatus === "paid" ? "PAID" : "CASH"}
+                    </Text>
+                  </View>
+                  <Text style={{ color: "rgba(255,255,255,0.6)", fontSize: 12 }}>
+                    ₹{parseFloat(booking.totalAmount || 0).toFixed(0)}
+                  </Text>
+                </View>
+              </View>
+            </View>
           </View>
         )}
 
@@ -432,6 +883,12 @@ export default function BookingDetailsScreen() {
         {showArrivedButton && (
           <TouchableOpacity disabled style={{ borderRadius: 50, paddingVertical: 18, alignItems: "center", justifyContent: "center", backgroundColor: "#E5E7EB" }}>
             <Text style={{ fontSize: 16, fontWeight: "800", color: "#6B7280" }}>Waiting for worker to arrive...</Text>
+          </TouchableOpacity>
+        )}
+
+        {showPaymentPaid && (
+          <TouchableOpacity onPress={handleCancel} style={{ borderRadius: 50, paddingVertical: 18, alignItems: "center", justifyContent: "center", backgroundColor: "#E5E7EB" }} >
+            <Text style={{ fontSize: 16, fontWeight: "800", color: "#6B7280" }}>Cancel</Text>
           </TouchableOpacity>
         )}
 
@@ -506,6 +963,16 @@ export default function BookingDetailsScreen() {
           </View>
         </KeyboardAvoidingView>
       </Modal>
+      <RaiseIssueModal
+        visible={showIssueModal}
+        onClose={() => setShowIssueModal(false)}
+        onSubmit={handleSubmitCancel}
+        loading={disputing}
+        workerName={workerUser?.name || null}
+        title="Cancel Booking"
+        subtitle="Tell us why you want to cancel this booking. Our team will review it and process a refund if applicable."
+        submitLabel="Cancel Booking"
+      />
     </View>
   );
 }

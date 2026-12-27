@@ -54,7 +54,15 @@ export default function OnboardingScreen() {
     } 
   };
 
-  const handleSkip = () => router.push("/login");
+  const handleSkip = () =>{
+    const isLogin=SecureStore.getItem("isLogin")
+    if (isLogin) {
+      router.replace('/(tabs)/home');
+    } else {
+      router.push("/login");
+    }
+
+  };
 
   return (
     <View

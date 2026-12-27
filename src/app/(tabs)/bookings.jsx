@@ -291,7 +291,7 @@ export default function BookingsScreen() {
             try {
               await cancelBooking(
                 bookingId,
-                "User requested cancellation"
+                "User requested cancellation","customer"
               );
 
               Alert.alert(

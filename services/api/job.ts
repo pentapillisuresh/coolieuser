@@ -3,6 +3,14 @@ import client from './client';
 export const arriveAtJob = (jobId: number) =>
   client.put(`/jobs/${jobId}/arrive`);
 
+export const disputeJob = async (jobId: number, payload:any) => {
+  const res = await client.post(`/jobs/${jobId}/dispute`, payload);
+  return res.data;
+};
+export const cancelJob = async (jobId: number, payload:any) => {
+  const res = await client.post(`/jobs/${jobId}/cancel`, payload);
+  return res.data;
+};
 export const getJobById = (jobId: number) =>
   client.get(`/jobs/${jobId}/byworker`);
 

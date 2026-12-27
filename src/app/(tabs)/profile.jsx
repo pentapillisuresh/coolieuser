@@ -2,7 +2,11 @@ import { useState, useEffect, useCallback, useRef } from "react";
 import { View, Text, ScrollView, TouchableOpacity, Image, Alert, StatusBar, ActivityIndicator, RefreshControl, Modal, Animated, Dimensions, TouchableWithoutFeedback, Share } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
-import { calendar, TrendingUp } from "lucide-react-native";
+import {
+  User, Settings, Award, HelpCircle, LogOut, ChevronRight, Share2,
+  Star, Briefcase, CreditCard, FileText, Users, Mail, Phone, X,
+  Scale, RefreshCcw, ShieldCheck, Camera,
+} from "lucide-react-native";
 import Icon from "react-native-vector-icons/Feather";
 import Icon2 from "react-native-vector-icons/MaterialIcons";
 import Icon3 from "react-native-vector-icons/FontAwesome5";
@@ -736,8 +740,41 @@ export default function ProfileScreen() {
           />
         </Section>
 
+        {/* ── Legal ── */}
+        <Section title="Legal">
+          <MenuItem
+            iconName="file-text"          // Feather: kebab-case
+            title="Service Provider Terms"
+            subtitle="For workers & service partners"
+            iconBg="#8B5CF6"
+            onPress={() => router.push("/legal/TermsScreen")}
+          />
+
+          <MenuItem
+            iconName="refresh-cw"         // ✅ Feather has "refresh-cw"
+            title="Refund Policy"
+            subtitle="Cancellation & refunds"
+            iconBg="#F59E0B"
+            onPress={() => router.push("/legal/RefundPolicyScreen")}
+          />
+
+          <MenuItem
+            iconName="shield"             // ✅ Feather has "shield" (not ShieldCheck)
+            title="Privacy Policy"
+            subtitle="How we handle your data"
+            iconBg="#10B981"
+            onPress={() => router.push("/legal/PrivacyPolicyScreen")}
+          />
+        </Section>
         {/* Support */}
         <Section title="Support">
+          <MenuItem
+            iconName="Help"
+            title="Contact Us"
+            subtitle="Company details"
+            iconBg="#10B981"
+            onPress={() => router.push("/legal/ContactUsScreen")}
+          />
           <MenuItem
             iconName="help-circle"
             iconBg="#E8F5E9"

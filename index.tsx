@@ -18,14 +18,22 @@ import { initTestFlightLogger } from './__create/testflight-logger';
 import App from './entrypoint';
 import AnythingMenu from './src/__create/anything-menu';
 import messaging from '@react-native-firebase/messaging';
+import { displayLocalNotification} from "./src/utils/fcmToken.js";
 
 initTestFlightLogger();
 
 // Register background handler here so it runs as early as possible
-messaging().setBackgroundMessageHandler(async remoteMessage => {
-  console.log('Message handled in the background!', remoteMessage);
-});
+messaging().setBackgroundMessageHandler(
+  async remoteMessage => {
+    console.log("Background FCM:", remoteMessage);
 
+    // Notification payloads are displayed automatically
+    // by Android. Avoid displaying them twice.
+    if (!remoteMessage.notification) {
+      await displayLocalNotification(remoteMessage);
+    }
+  }
+);
 if (__DEV__ || process.env.EXPO_PUBLIC_CREATE_ENV === 'DEVELOPMENT') {
   LogBox.ignoreAllLogs();
   LogBox.uninstall();

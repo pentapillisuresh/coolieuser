@@ -1,36 +1,7 @@
-import {
-  useState,
-  useRef,
-  useEffect,
-  useCallback,
-} from "react";
-
-import {
-  View,
-  Text,
-  ScrollView,
-  TouchableOpacity,
-  TextInput,
-  Alert,
-  Platform,
-  StatusBar,
-  ActivityIndicator,
-  KeyboardAvoidingView,
-  RefreshControl,
-  Linking,
-  Keyboard,
-} from "react-native";
-
-import {
-  useSafeAreaInsets,
-} from "react-native-safe-area-context";
-
-import {
-  useRouter,
-  useFocusEffect,
-  useLocalSearchParams,
-} from "expo-router";
-
+import {useState,useRef,useEffect,useCallback} from "react";
+import {View,Text,ScrollView,TouchableOpacity,TextInput,Alert,Platform,StatusBar,ActivityIndicator,KeyboardAvoidingView,RefreshControl,Linking,Keyboard} from "react-native";
+import { useSafeAreaInsets} from "react-native-safe-area-context";
+import {useRouter, useFocusEffect,useLocalSearchParams} from "expo-router";
 import Icon from "react-native-vector-icons/Feather";
 import Icon2 from "react-native-vector-icons/MaterialIcons";
 

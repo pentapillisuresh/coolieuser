@@ -4,12 +4,14 @@ import {
   View,
   ImageBackground,
   Animated,
+  Alert,
 } from "react-native";
 
 import { useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { useInstallReferrer } from "../components/useInstallReferrer";
+import AsyncStorage from "@react-native-async-storage/async-storage";
 
 export default function SplashScreen() {
   const router = useRouter();
@@ -18,6 +20,14 @@ export default function SplashScreen() {
   // Correct: Call custom hook directly
   const referrerId = useInstallReferrer();
 
+  const referralDeclaration=async (referrerId)=>{
+    Alert.alert("Referral ID's:", referrerId);
+    
+    await AsyncStorage.setItem('pending_referrer_id', referrerId);
+  }
+  if (referrerId) {
+    referralDeclaration(referrerId)
+  }
   console.log("Referral ID:", referrerId);
 
   // Dots animation
