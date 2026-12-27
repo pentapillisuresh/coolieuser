@@ -1,17 +1,5 @@
 import { useState, useRef, useEffect } from "react";
-import {
-  View,
-  Text,
-  TextInput,
-  TouchableOpacity,
-  KeyboardAvoidingView,
-  Platform,
-  ScrollView,
-  ImageBackground,
-  Dimensions,
-  Keyboard,
-} from "react-native";
-
+import {View,Text,TextInput,TouchableOpacity,KeyboardAvoidingView,Platform,ScrollView,ImageBackground,Dimensions,Keyboard} from "react-native";
 import { useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Phone, ChevronDown } from "lucide-react-native";

@@ -27,27 +27,29 @@ export const useInstallReferrer = () => {
         notify(`No referral ID from ${source}`);
         return;
       }
-
+    
       try {
+        // Extract referralId from "referrerId=46"
+        const params = new URLSearchParams(id);
+        const referralId = params.get("referrerId") || id;
+    
         const existingId = await AsyncStorage.getItem(REFERRAL_KEY);
-
-        // Prevent duplicate processing of the same referral
-        if (existingId === id) {
-          notify(`Already saved: ${id}`);
-
+    
+        if (existingId === referralId) {
           if (mounted) {
-            setReferrerId(id);
+            setReferrerId(referralId);
           }
           return;
         }
-
-        await AsyncStorage.setItem(REFERRAL_KEY, id);
-
-        notify(`Saved ID from ${source}: ${id}`);
-
+    
+        await AsyncStorage.setItem(REFERRAL_KEY, referralId);
+    
+        console.log("Saved referral ID:", referralId);
+    
         if (mounted) {
-          setReferrerId(id);
+          setReferrerId(referralId);
         }
+    
       } catch (error) {
         notify(`Storage error: ${error?.message || error}`);
       }
@@ -62,8 +64,8 @@ export const useInstallReferrer = () => {
 
         const parsedUrl = new URL(url);
 
-        const referralId = parsedUrl.searchParams.get("referrerId");
-
+        const referralId = parsedUrl.searchParams.get("referrer");
+        console.log("referralId::",referralId)
         notify(`Deep link ID: ${referralId}`);
         await saveReferral(referralId, "Deep Link");
       } catch (error) {
@@ -78,10 +80,6 @@ export const useInstallReferrer = () => {
           REFERRAL_CHECKED_KEY
         );
 
-        const rrr = await AsyncStorage.getItem(
-          REFERRAL_KEY
-        );
-        notify("referral::",rrr);
         if (hasChecked === "true") {
           notify("Install referrer already checked");
           return;
@@ -117,6 +115,7 @@ export const useInstallReferrer = () => {
     // Handle app opened from referral link
     const checkInitialUrl = async () => {
       const initialUrl = await Linking.getInitialURL();
+      // const initialUrl = "https://play.google.com/store/apps/details?id=com.esotericproject.cooliuser&pcampaignid=web_share&referrer=referrerId%3D46";
       notify(`initialUrl: ${initialUrl}`);
       if (initialUrl) {
         await handleReferralUrl(initialUrl);

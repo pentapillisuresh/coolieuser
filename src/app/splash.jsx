@@ -21,7 +21,7 @@ export default function SplashScreen() {
   const referrerId = useInstallReferrer();
 
   const referralDeclaration=async (referrerId)=>{
-    Alert.alert("Referral ID's:", referrerId);
+    // Alert.alert("Referral ID's:", referrerId);
     
     await AsyncStorage.setItem('pending_referrer_id', referrerId);
   }

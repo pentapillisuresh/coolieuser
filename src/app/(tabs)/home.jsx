@@ -88,46 +88,51 @@ export default function HomeScreen() {
   }, []);
 
   const trackReferral = async (userID) => {
-    //   if (referralTrackedRef.current) return;
-    // referralTrackedRef.current = true;
-console.log("rrr")
     try {
-      // 1. Only run if the user is logged in
-      if (!userData?.id) return;
-
-      // 2. Check if a referrer ID was captured at install time
-      const pendingReferrerId = await AsyncStorage.getItem("pending_referrer_id");
-      console.log("pendingReferrerId::", pendingReferrerId)
-      Alert.alert("pendingReferrerId::", pendingReferrerId);
-      // 3. If nothing is pending, exit early
-      if (!pendingReferrerId) return;
-
+      const pendingReferrerId = await AsyncStorage.getItem(
+        "pending_referrer_id"
+      );
+  
+      console.log("pendingReferrerId's:", pendingReferrerId);
+      console.log("userID:", userID);
+  
+      if (!pendingReferrerId) {
+        console.log("No pending referral found");
+        return;
+      }
+  
       const referrerId = Number(pendingReferrerId);
       const referredId = Number(userID);
-
-      // 4. Prevent self-referral just in case
+  console.log("referrerId::",referrerId)
+  console.log("referredId::",referredId)
+      if (!Number.isFinite(referrerId) || !Number.isFinite(referredId)) {
+        console.log("Invalid referral IDs");
+        return;
+      }
+  
       if (referrerId === referredId) {
         await AsyncStorage.removeItem("pending_referrer_id");
         return;
       }
-
-      // 5. Fire the API call to your backend
-      await createRefer({
+  
+      const payload = {
         referrerId,
         referredId,
         status: "pending",
-      });
-
-      // 6. Clear the key so this never runs twice
+      };
+   
+      console.log("Referral payload:", payload);
+  
+      const response = await createRefer(payload);
+  
       await AsyncStorage.removeItem("pending_referrer_id");
-      console.log("✅ Referral tracked:", { referrerId, referredId });
+  
+      console.log("Referral tracked successfully:", response);
+  
     } catch (err) {
       console.error("Failed to track referral:", err);
-      // Keep the key so we can retry on next launch if it was a network error
-      // (only remove if backend rejected it as invalid)
     }
   };
-
 
 
    const registerUserDeviceToken = async () => {
