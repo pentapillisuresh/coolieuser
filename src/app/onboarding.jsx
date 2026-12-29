@@ -63,7 +63,6 @@ export default function OnboardingScreen() {
     }
 
   };
-
   return (
     <View
       style={{ flex: 1, backgroundColor: "#FDFAF7", paddingTop: insets.top }}

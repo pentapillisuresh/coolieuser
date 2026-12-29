@@ -26,9 +26,9 @@ export default function SplashScreen() {
     await AsyncStorage.setItem('pending_referrer_id', referrerId);
   }
   if (referrerId) {
+    Alert.alert("splash referrerID::",referrerId)
     referralDeclaration(referrerId)
   }
-  console.log("Referral ID:", referrerId);
 
   // Dots animation
   const dot1 = useRef(new Animated.Value(0)).current;

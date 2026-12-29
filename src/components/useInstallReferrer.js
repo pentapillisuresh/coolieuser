@@ -12,6 +12,7 @@ const REFERRAL_CHECKED_KEY = "referral_checked";
 const DEBUG = true;
 const notify = (message) => {
   if (!DEBUG) return;
+  console.log("[CONSOLE REFERRAL]", String(message));
   queueAlert("[REFERRAL]", String(message));
 };
 
@@ -23,33 +24,34 @@ export const useInstallReferrer = () => {
 
     // Save referral ID
     const saveReferral = async (id, source) => {
+      notify(`Saving referral from ${source}: ${id}`);
       if (!id) {
         notify(`No referral ID from ${source}`);
         return;
       }
-    
+
       try {
         // Extract referralId from "referrerId=46"
         const params = new URLSearchParams(id);
         const referralId = params.get("referrerId") || id;
-    
+
         const existingId = await AsyncStorage.getItem(REFERRAL_KEY);
-    
+
         if (existingId === referralId) {
           if (mounted) {
             setReferrerId(referralId);
           }
           return;
         }
-    
+
         await AsyncStorage.setItem(REFERRAL_KEY, referralId);
-    
+
         console.log("Saved referral ID:", referralId);
-    
+
         if (mounted) {
           setReferrerId(referralId);
         }
-    
+
       } catch (error) {
         notify(`Storage error: ${error?.message || error}`);
       }
@@ -65,7 +67,7 @@ export const useInstallReferrer = () => {
         const parsedUrl = new URL(url);
 
         const referralId = parsedUrl.searchParams.get("referrer");
-        console.log("referralId::",referralId)
+        console.log("referralId::", referralId)
         notify(`Deep link ID: ${referralId}`);
         await saveReferral(referralId, "Deep Link");
       } catch (error) {
@@ -89,7 +91,7 @@ export const useInstallReferrer = () => {
 
         const result = await getInstallReferrerAsync();
         notify(`Install Referrer result: ${JSON.stringify(result)}`);
-
+        Alert.alert("google result::", result)
         const rawReferrer =
           typeof result === "string"
             ? result

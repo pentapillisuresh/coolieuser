@@ -2,11 +2,6 @@ import { useState, useEffect, useCallback, useRef } from "react";
 import { View, Text, ScrollView, TouchableOpacity, Image, Alert, StatusBar, ActivityIndicator, RefreshControl, Modal, Animated, Dimensions, TouchableWithoutFeedback, Share } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
-import {
-  User, Settings, Award, HelpCircle, LogOut, ChevronRight, Share2,
-  Star, Briefcase, CreditCard, FileText, Users, Mail, Phone, X,
-  Scale, RefreshCcw, ShieldCheck, Camera,
-} from "lucide-react-native";
 import Icon from "react-native-vector-icons/Feather";
 import Icon2 from "react-native-vector-icons/MaterialIcons";
 import Icon3 from "react-native-vector-icons/FontAwesome5";
@@ -14,6 +9,9 @@ import { getProfile } from "../../../services/api/user";
 import { logout } from "./../../../services/api/auth";
 import { extractPathFromUrl, getSignedReadUrl } from "../../../services/api/upload";
 import AddAddressSheet from "../../components/AddAddressSheet";
+import { File, Paths } from 'expo-file-system';
+import * as Sharing from 'expo-sharing';
+
 
 const { height: SCREEN_HEIGHT } = Dimensions.get("window");
 
@@ -208,8 +206,28 @@ export default function ProfileScreen() {
     setEditingAddress(addr);
     setShowAddAddress(true);
   };
+  const exportLogs=async ()=>{
+    const file = new File(Paths.document, 'app-logs.txt');
+  
+    if (!file.exists) {
+      console.log('No logs available');
+      return;
+    }
+  
+    if (await Sharing.isAvailableAsync()) {
+      await Sharing.shareAsync(file.uri, {
+        mimeType: 'text/plain',
+        dialogTitle: 'Export application logs',
+      });
+    }
+  }
 
-
+   const clearLogs = () => {
+    const logFile = new File(Paths.document, 'app-logs.txt');
+    if (logFile.exists) {
+      logFile.write('');
+    }
+  };
   // ─── Fetch profile ──────────────────────────────────────
   const fetchProfile = useCallback(async () => {
     try {
@@ -730,6 +748,20 @@ export default function ProfileScreen() {
             title="Language"
             subtitle="English"
             onPress={() => Alert.alert("Language", "Coming soon")}
+          />
+          <MenuItem
+            iconName="globe"
+            iconBg="#E8F5E9"
+            title="LOG"
+            subtitle="English"
+            onPress={exportLogs}
+          />
+          <MenuItem
+            iconName="globe"
+            iconBg="#E8F5E9"
+            title="ClearLOG"
+            subtitle="English"
+            onPress={clearLogs}
           />
           <MenuItem
             iconName="shield"

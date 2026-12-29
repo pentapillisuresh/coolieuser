@@ -3,6 +3,7 @@ import { ScreenViewTracker } from './src/__create/analytics';
 import { SocketProvider } from './src/context/SocketContext';
 import React, { useEffect } from "react";
 import messaging from "@react-native-firebase/messaging";
+import './src/utils/consoleCapture';
 
 import {
   requestNotificationPermission,

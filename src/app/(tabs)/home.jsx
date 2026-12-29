@@ -92,50 +92,50 @@ export default function HomeScreen() {
       const pendingReferrerId = await AsyncStorage.getItem(
         "pending_referrer_id"
       );
-  
+      Alert.alert("pending_referrer_id::::", pendingReferrerId);
       console.log("pendingReferrerId's:", pendingReferrerId);
       console.log("userID:", userID);
-  
+
       if (!pendingReferrerId) {
         console.log("No pending referral found");
         return;
       }
-  
+
       const referrerId = Number(pendingReferrerId);
       const referredId = Number(userID);
-  console.log("referrerId::",referrerId)
-  console.log("referredId::",referredId)
+      console.log("referrerId::", referrerId)
+      console.log("referredId::", referredId)
       if (!Number.isFinite(referrerId) || !Number.isFinite(referredId)) {
         console.log("Invalid referral IDs");
         return;
       }
-  
+
       if (referrerId === referredId) {
         await AsyncStorage.removeItem("pending_referrer_id");
         return;
       }
-  
+
       const payload = {
         referrerId,
         referredId,
         status: "pending",
       };
-   
+
       console.log("Referral payload:", payload);
-  
+
       const response = await createRefer(payload);
-  
+
       await AsyncStorage.removeItem("pending_referrer_id");
-  
+
       console.log("Referral tracked successfully:", response);
-  
+
     } catch (err) {
       console.error("Failed to track referral:", err);
     }
   };
 
 
-   const registerUserDeviceToken = async () => {
+  const registerUserDeviceToken = async () => {
     const deviceToken = await getFCMToken();
 
     const deviceType = Platform.OS;
@@ -204,6 +204,7 @@ export default function HomeScreen() {
         if (userDetails) {
           setUserData(JSON.parse(userDetails));
           const userId = JSON.parse(userDetails).id
+          console.log("home userID::",userId)
           await trackReferral(userId);
         }
 

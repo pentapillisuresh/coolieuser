@@ -8,6 +8,7 @@ import Icon2 from "react-native-vector-icons/MaterialIcons";
 import Icon3 from "react-native-vector-icons/FontAwesome5";
 import { getPaymentHistory } from "../../../services/api/payment";
 import { getActivePromotions } from "../../../services/api/promotions";
+import { getMyReferrals } from "../../../services/api/referral"; // ─── NEW
 
 export default function WalletScreen() {
   const insets = useSafeAreaInsets();
@@ -16,33 +17,42 @@ export default function WalletScreen() {
 
   const [transactions, setTransactions] = useState([]);
   const [promos, setPromos] = useState([]);
+  const [referrals, setReferrals] = useState([]); // ─── NEW
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState(null);
 
-  // ─── Fetch both APIs ─────────────────────────────────────
+  // ─── Fetch all APIs in parallel ──────────────────────────
   const fetchData = useCallback(async () => {
     try {
       setError(null);
-      const [paymentsRes, promosRes] = await Promise.all([
+      const [paymentsRes, promosRes, referralsRes] = await Promise.all([
         getPaymentHistory({ page: 1, limit: 50 }),
         getActivePromotions({ page: 1, limit: 50 }),
+        getMyReferrals(), // ─── NEW
       ]);
 
-      // Payments: { success, data: { items: [...] } }
+      // Payments
       const paymentItems =
         paymentsRes?.data?.items ||
         paymentsRes?.items ||
         (Array.isArray(paymentsRes?.data) ? paymentsRes.data : []);
 
-      // Promotions: { success, data: { items: [...] } }
+      // Promotions
       const promoItems =
         promosRes?.data?.items ||
         promosRes?.items ||
         (Array.isArray(promosRes?.data) ? promosRes.data : []);
 
+      // Referrals — backend returns { success, data: [...] } (array, not { items })
+      const referralItems =
+        referralsRes?.data ||
+        referralsRes?.items ||
+        (Array.isArray(referralsRes) ? referralsRes : []);
+
       setTransactions(Array.isArray(paymentItems) ? paymentItems : []);
       setPromos(Array.isArray(promoItems) ? promoItems : []);
+      setReferrals(Array.isArray(referralItems) ? referralItems : []);
     } catch (err) {
       console.error("Wallet fetch error:", err);
       setError(err?.error || err?.message || "Failed to load wallet data");
@@ -72,26 +82,33 @@ export default function WalletScreen() {
     return sum + (isNaN(disc) ? 0 : disc);
   }, 0);
 
-  // "Balance" = credit held — since we don't have wallet credit yet, show 0
-  // Or: treat as pending refunds (not implemented). Show ₹0 for now.
-  const walletBalance = 0;
+  // ─── NEW: Referral totals ────────────────────────────────
+  const referralCount = referrals.length;
+  const completedReferrals = referrals.filter(
+    (r) => String(r.status).toLowerCase() === "completed"
+  );
+  const totalReferralEarned = completedReferrals.reduce(
+    (sum, r) => sum + (parseFloat(r.rewardAmount) || 0),
+    0
+  );
+  const pendingReferrals = referrals.filter(
+    (r) => String(r.status).toLowerCase() === "pending"
+  ).length;
+  const totalReferralPending = referrals
+    .filter((r) => String(r.status).toLowerCase() === "pending")
+    .reduce((sum, r) => sum + (parseFloat(r.rewardAmount) || 0), 0);
 
-  const handleAddMoney = () =>
-    Alert.alert("Add Money", "UPI / Card options will appear here");
+  const walletBalance = 0;
 
   const handleCopyPromo = (code) =>
     Alert.alert("Copied!", `Promo code ${code} copied to clipboard`);
 
-  // ─── Format promo discount for display ───────────────────
   const formatPromoDiscount = (promo) => {
     const val = parseFloat(promo.discountValue || 0);
-    if (promo.discountType === "percentage") {
-      return `${val}% OFF`;
-    }
+    if (promo.discountType === "percentage") return `${val}% OFF`;
     return `₹${val} OFF`;
   };
 
-  // ─── Format date safely ─────────────────────────────────
   const formatDate = (dateStr) => {
     if (!dateStr) return "—";
     try {
@@ -109,9 +126,7 @@ export default function WalletScreen() {
   const TxRow = ({ tx }) => {
     const booking = tx.Booking || {};
     const details = booking.details || {};
-
-    // A "paid" payment means customer spent money (debit)
-    const isCredit = tx.status === "refunded"; // refunded = money returned = credit
+    const isCredit = tx.status === "refunded";
     const title =
       details.serviceName || booking.Service?.name || "Service Payment";
     const subtitle =
@@ -148,16 +163,10 @@ export default function WalletScreen() {
           )}
         </View>
         <View style={{ flex: 1 }}>
-          <Text
-            style={{ fontSize: 15, fontWeight: "700", color: "#1F2937" }}
-            numberOfLines={1}
-          >
+          <Text style={{ fontSize: 15, fontWeight: "700", color: "#1F2937" }} numberOfLines={1}>
             {title}
           </Text>
-          <Text
-            style={{ fontSize: 12, color: "#6B7280", marginTop: 2 }}
-            numberOfLines={1}
-          >
+          <Text style={{ fontSize: 12, color: "#6B7280", marginTop: 2 }} numberOfLines={1}>
             {subtitle} · {date}
           </Text>
         </View>
@@ -174,38 +183,129 @@ export default function WalletScreen() {
     );
   };
 
-  // ─── Loading state ───────────────────────────────────────
-  if (loading) {
+  // ─── NEW: Referral row ───────────────────────────────────
+  const ReferralRow = ({ ref: r }) => {
+    const isCompleted = String(r.status).toLowerCase() === "completed";
+    const initial = (r.referredUser || "A").charAt(0).toUpperCase();
+    const reward = parseFloat(r.rewardAmount) || 0;
+
     return (
       <View
         style={{
-          flex: 1,
-          justifyContent: "center",
+          flexDirection: "row",
           alignItems: "center",
-          backgroundColor: "#F3F8EF",
+          paddingHorizontal: 20,
+          paddingVertical: 14,
+          borderBottomWidth: 1,
+          borderBottomColor: "#F3F8EF",
         }}
       >
+        {/* Avatar */}
+        <View
+          style={{
+            width: 46,
+            height: 46,
+            borderRadius: 14,
+            backgroundColor: isCompleted ? "#DCFCE7" : "#FEF3C7",
+            alignItems: "center",
+            justifyContent: "center",
+            marginRight: 14,
+          }}
+        >
+          <Text
+            style={{
+              fontSize: 18,
+              fontWeight: "900",
+              color: isCompleted ? "#16A34A" : "#D97706",
+            }}
+          >
+            {initial}
+          </Text>
+        </View>
+
+        {/* Name + status */}
+        <View style={{ flex: 1 }}>
+          <Text
+            style={{ fontSize: 15, fontWeight: "700", color: "#1F2937" }}
+            numberOfLines={1}
+          >
+            {r.referredUser || "Anonymous"}
+          </Text>
+          <View
+            style={{
+              flexDirection: "row",
+              alignItems: "center",
+              gap: 6,
+              marginTop: 3,
+            }}
+          >
+            <View
+              style={{
+                paddingHorizontal: 8,
+                paddingVertical: 2,
+                borderRadius: 6,
+                backgroundColor: isCompleted ? "#DCFCE7" : "#FEF3C7",
+              }}
+            >
+              <Text
+                style={{
+                  fontSize: 10,
+                  fontWeight: "800",
+                  color: isCompleted ? "#16A34A" : "#D97706",
+                  textTransform: "uppercase",
+                }}
+              >
+                {isCompleted ? "Completed" : "Pending"}
+              </Text>
+            </View>
+            <Text style={{ fontSize: 11, color: "#9CA3AF" }}>
+              {formatDate(r.completedAt || r.createdAt)}
+            </Text>
+          </View>
+        </View>
+
+        {/* Reward */}
+        <View style={{ alignItems: "flex-end" }}>
+          <Text
+            style={{
+              fontSize: 16,
+              fontWeight: "800",
+              color: isCompleted ? "#16A34A" : "#9CA3AF",
+            }}
+          >
+            +₹{reward.toFixed(0)}
+          </Text>
+          <Text
+            style={{
+              fontSize: 10,
+              color: "#9CA3AF",
+              marginTop: 2,
+            }}
+          >
+            {isCompleted ? "Credited" : "On hold"}
+          </Text>
+        </View>
+      </View>
+    );
+  };
+
+  // ─── Loading ─────────────────────────────────────────────
+  if (loading) {
+    return (
+      <View style={{ flex: 1, justifyContent: "center", alignItems: "center", backgroundColor: "#F3F8EF" }}>
         <ActivityIndicator size="large" color="#17381B" />
-        <Text style={{ marginTop: 12, color: "#6B7280" }}>
-          Loading wallet...
-        </Text>
+        <Text style={{ marginTop: 12, color: "#6B7280" }}>Loading wallet...</Text>
       </View>
     );
   }
 
   return (
     <View style={{ flex: 1, backgroundColor: "#F3F8EF" }}>
-      <StatusBar
-        barStyle="light-content"
-        translucent
-        backgroundColor="transparent"
-      />
+      <StatusBar barStyle="light-content" translucent backgroundColor="transparent" />
 
       <ScrollView
         showsVerticalScrollIndicator={false}
-        refreshControl={
-          <RefreshControl refreshing={refreshing} onRefresh={onRefresh} />
-        }
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
       >
         {/* ── Balance Hero ── */}
         <View
@@ -216,62 +316,9 @@ export default function WalletScreen() {
             paddingBottom: 32,
           }}
         >
-          <Text
-            style={{
-              fontSize: 20,
-              fontWeight: "900",
-              color: "#FFFFFF",
-              marginBottom: 20,
-              letterSpacing: 0.5,
-            }}
-          >
+          <Text style={{ fontSize: 20, fontWeight: "900", color: "#FFFFFF", marginBottom: 20, letterSpacing: 0.5 }}>
             My Wallet
           </Text>
-
-          {/* <View
-            style={{
-              backgroundColor: "rgba(255,255,255,0.1)",
-              borderRadius: 24,
-              padding: 24,
-              borderWidth: 1,
-              borderColor: "rgba(255,255,255,0.1)",
-            }}
-          >
-            <View
-              style={{
-                flexDirection: "row",
-                alignItems: "center",
-                justifyContent: "space-between",
-                marginBottom: 6,
-              }}
-            >
-              <Text
-                style={{
-                  fontSize: 12,
-                  color: "rgba(255,255,255,0.7)",
-                  fontWeight: "600",
-                  letterSpacing: 1,
-                }}
-              >
-                COOLIEWALLET BALANCE
-              </Text>
-              <Icon3
-                name="wallet"
-                size={20}
-                color="rgba(255,255,255,0.5)"
-              />
-            </View>
-            <Text
-              style={{
-                fontSize: 40,
-                fontWeight: "900",
-                color: "#FFFFFF",
-                letterSpacing: -1,
-              }}
-            >
-              ₹{walletBalance.toFixed(2)}
-            </Text>
-          </View> */}
 
           {/* Quick stats */}
           <View style={{ flexDirection: "row", gap: 12, marginTop: 16 }}>
@@ -290,7 +337,6 @@ export default function WalletScreen() {
               },
             ].map((stat, i) => {
               const IconComponent = stat.icon;
-
               return (
                 <View
                   key={i}
@@ -302,31 +348,11 @@ export default function WalletScreen() {
                     alignItems: "center",
                   }}
                 >
-                  <IconComponent
-                    size={18}
-                    color={stat.color}
-                    strokeWidth={2.5}
-                  />
-
-                  <Text
-                    style={{
-                      fontSize: 14,
-                      fontWeight: "800",
-                      color: "#FFFFFF",
-                      marginTop: 4,
-                    }}
-                  >
+                  <IconComponent size={18} color={stat.color} strokeWidth={2.5} />
+                  <Text style={{ fontSize: 14, fontWeight: "800", color: "#FFFFFF", marginTop: 4 }}>
                     {stat.value}
                   </Text>
-
-                  <Text
-                    style={{
-                      fontSize: 9,
-                      color: "rgba(255,255,255,0.6)",
-                      marginTop: 2,
-                      textAlign: "center",
-                    }}
-                  >
+                  <Text style={{ fontSize: 9, color: "rgba(255,255,255,0.6)", marginTop: 2, textAlign: "center" }}>
                     {stat.label}
                   </Text>
                 </View>
@@ -335,7 +361,7 @@ export default function WalletScreen() {
           </View>
         </View>
 
-        {/* ── Section Toggle ── */}
+        {/* ── Section Toggle (3 tabs) ── */}
         <View
           style={{
             marginTop: -20,
@@ -351,7 +377,7 @@ export default function WalletScreen() {
             elevation: 5,
           }}
         >
-          {["transactions", "promos"].map((sec) => (
+          {["transactions", "promos", "referrals"].map((sec) => ( // ─── NEW: added "referrals"
             <TouchableOpacity
               key={sec}
               onPress={() => setActiveSection(sec)}
@@ -359,19 +385,22 @@ export default function WalletScreen() {
                 flex: 1,
                 paddingVertical: 10,
                 borderRadius: 12,
-                backgroundColor:
-                  activeSection === sec ? "#17381B" : "transparent",
+                backgroundColor: activeSection === sec ? "#17381B" : "transparent",
                 alignItems: "center",
               }}
             >
               <Text
                 style={{
-                  fontSize: 14,
+                  fontSize: 13,
                   fontWeight: "700",
                   color: activeSection === sec ? "#FFFFFF" : "#6B7280",
                 }}
               >
-                {sec === "transactions" ? "Transactions" : "Promo Codes"}
+                {sec === "transactions"
+                  ? "Transactions"
+                  : sec === "promos"
+                  ? "Promos"
+                  : "Referrals"}
               </Text>
             </TouchableOpacity>
           ))}
@@ -395,13 +424,12 @@ export default function WalletScreen() {
         )}
 
         {/* ── Transactions Section ── */}
-        {activeSection === "transactions" ? (
+        {activeSection === "transactions" && (
           <View
             style={{
               backgroundColor: "#FFFFFF",
               marginTop: 16,
               borderRadius: 20,
-              marginHorizontal: 0,
               overflow: "hidden",
               shadowColor: "#000",
               shadowOffset: { width: 0, height: 2 },
@@ -420,29 +448,18 @@ export default function WalletScreen() {
                 borderBottomColor: "#F3F8EF",
               }}
             >
-              <Text
-                style={{ fontSize: 17, fontWeight: "800", color: "#1F2937" }}
-              >
+              <Text style={{ fontSize: 17, fontWeight: "800", color: "#1F2937" }}>
                 Transaction History
               </Text>
               <Text style={{ fontSize: 12, color: "#6B7280" }}>
-                {transactions.length} record
-                {transactions.length !== 1 ? "s" : ""}
+                {transactions.length} record{transactions.length !== 1 ? "s" : ""}
               </Text>
             </View>
 
             {transactions.length === 0 ? (
-              <View
-                style={{
-                  padding: 40,
-                  alignItems: "center",
-                  justifyContent: "center",
-                }}
-              >
+              <View style={{ padding: 40, alignItems: "center", justifyContent: "center" }}>
                 <Icon2 name="receipt-long" size={40} color="#D1D5DB" />
-                <Text
-                  style={{ marginTop: 8, color: "#6B7280", fontSize: 13 }}
-                >
+                <Text style={{ marginTop: 8, color: "#6B7280", fontSize: 13 }}>
                   No transactions yet
                 </Text>
               </View>
@@ -450,31 +467,21 @@ export default function WalletScreen() {
               transactions.map((tx) => <TxRow key={tx.id} tx={tx} />)
             )}
           </View>
-        ) : (
-          /* ── Promo Codes Section ── */
+        )}
+
+        {/* ── Promo Codes Section ── */}
+        {activeSection === "promos" && (
           <View style={{ paddingHorizontal: 20, paddingTop: 16, gap: 12 }}>
             {promos.length === 0 ? (
-              <View
-                style={{
-                  padding: 40,
-                  alignItems: "center",
-                  backgroundColor: "#FFFFFF",
-                  borderRadius: 18,
-                }}
-              >
+              <View style={{ padding: 40, alignItems: "center", backgroundColor: "#FFFFFF", borderRadius: 18 }}>
                 <Icon name="tag" size={40} color="#D1D5DB" />
-                <Text
-                  style={{ marginTop: 8, color: "#6B7280", fontSize: 13 }}
-                >
+                <Text style={{ marginTop: 8, color: "#6B7280", fontSize: 13 }}>
                   No promo codes available
                 </Text>
               </View>
             ) : (
               promos.map((promo) => {
-                // Check if current user has used this promo
-                // Best effort — replace with actual user's mobile from context if needed
                 const hasBeenUsed = (promo.couponUsedUsers || []).length > 0;
-
                 return (
                   <View
                     key={promo.id}
@@ -493,122 +500,43 @@ export default function WalletScreen() {
                       elevation: 3,
                     }}
                   >
-                    <View
-                      style={{
-                        flexDirection: "row",
-                        alignItems: "center",
-                        justifyContent: "space-between",
-                        marginBottom: 10,
-                      }}
-                    >
-                      <View
-                        style={{
-                          backgroundColor: hasBeenUsed
-                            ? "#F3F4F6"
-                            : "#E8F5E9",
-                          borderRadius: 10,
-                          paddingHorizontal: 14,
-                          paddingVertical: 6,
-                        }}
-                      >
-                        <Text
-                          style={{
-                            fontSize: 16,
-                            fontWeight: "900",
-                            color: hasBeenUsed ? "#6B7280" : "#17381B",
-                            letterSpacing: 1,
-                          }}
-                        >
+                    <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: 10 }}>
+                      <View style={{ backgroundColor: hasBeenUsed ? "#F3F4F6" : "#E8F5E9", borderRadius: 10, paddingHorizontal: 14, paddingVertical: 6 }}>
+                        <Text style={{ fontSize: 16, fontWeight: "900", color: hasBeenUsed ? "#6B7280" : "#17381B", letterSpacing: 1 }}>
                           {promo.code}
                         </Text>
                       </View>
-                      <Text
-                        style={{
-                          fontSize: 18,
-                          fontWeight: "900",
-                          color: hasBeenUsed ? "#6B7280" : "#2ECC71",
-                        }}
-                      >
+                      <Text style={{ fontSize: 18, fontWeight: "900", color: hasBeenUsed ? "#6B7280" : "#2ECC71" }}>
                         {formatPromoDiscount(promo)}
                       </Text>
                     </View>
 
                     {promo.title ? (
-                      <Text
-                        style={{
-                          fontSize: 14,
-                          fontWeight: "800",
-                          color: "#1F2937",
-                          marginBottom: 4,
-                        }}
-                      >
+                      <Text style={{ fontSize: 14, fontWeight: "800", color: "#1F2937", marginBottom: 4 }}>
                         {promo.title}
                       </Text>
                     ) : null}
 
-                    <Text
-                      style={{
-                        fontSize: 13,
-                        color: "#6B7280",
-                        marginBottom: 10,
-                      }}
-                    >
+                    <Text style={{ fontSize: 13, color: "#6B7280", marginBottom: 10 }}>
                       {promo.description || "Special offer"}
                     </Text>
 
-                    <View
-                      style={{
-                        flexDirection: "row",
-                        alignItems: "center",
-                        justifyContent: "space-between",
-                      }}
-                    >
+                    <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
                       <Text style={{ fontSize: 11, color: "#9CA3AF" }}>
                         Expires: {formatDate(promo.endDate)}
                       </Text>
 
                       {hasBeenUsed ? (
-                        <View
-                          style={{
-                            backgroundColor: "#F3F4F6",
-                            borderRadius: 8,
-                            paddingHorizontal: 10,
-                            paddingVertical: 4,
-                          }}
-                        >
-                          <Text
-                            style={{
-                              fontSize: 11,
-                              fontWeight: "700",
-                              color: "#6B7280",
-                            }}
-                          >
-                            Used
-                          </Text>
+                        <View style={{ backgroundColor: "#F3F4F6", borderRadius: 8, paddingHorizontal: 10, paddingVertical: 4 }}>
+                          <Text style={{ fontSize: 11, fontWeight: "700", color: "#6B7280" }}>Used</Text>
                         </View>
                       ) : (
                         <TouchableOpacity
                           onPress={() => handleCopyPromo(promo.code)}
-                          style={{
-                            flexDirection: "row",
-                            alignItems: "center",
-                            gap: 5,
-                            backgroundColor: "#E8F5E9",
-                            borderRadius: 10,
-                            paddingHorizontal: 12,
-                            paddingVertical: 6,
-                          }}
+                          style={{ flexDirection: "row", alignItems: "center", gap: 5, backgroundColor: "#E8F5E9", borderRadius: 10, paddingHorizontal: 12, paddingVertical: 6 }}
                         >
                           <Icon name="copy" size={12} color="#17381B" />
-                          <Text
-                            style={{
-                              fontSize: 12,
-                              fontWeight: "700",
-                              color: "#17381B",
-                            }}
-                          >
-                            Copy
-                          </Text>
+                          <Text style={{ fontSize: 12, fontWeight: "700", color: "#17381B" }}>Copy</Text>
                         </TouchableOpacity>
                       )}
                     </View>
@@ -619,71 +547,92 @@ export default function WalletScreen() {
           </View>
         )}
 
-        {/* Referral card
-        <TouchableOpacity
-          style={{ margin: 20, borderRadius: 20, overflow: "hidden" }}
-          activeOpacity={0.9}
-        >
-          <View
-            style={{
-              backgroundColor: "#17381B",
-              padding: 20,
-              flexDirection: "row",
-              alignItems: "center",
-            }}
-          >
-            <View style={{ flex: 1 }}>
-              <Text
-                style={{
-                  fontSize: 17,
-                  fontWeight: "900",
-                  color: "#FFFFFF",
-                  marginBottom: 4,
-                }}
-              >
-                🎁 Invite Friends & Earn
+        {/* ─── NEW: Referrals Section ── */}
+        {activeSection === "referrals" && (
+          <View style={{ paddingHorizontal: 20, paddingTop: 16, gap: 12 }}>
+            {/* Referral summary card */}
+            <View
+              style={{
+                backgroundColor: "#17381B",
+                borderRadius: 18,
+                padding: 18,
+              }}
+            >
+              <Text style={{ fontSize: 13, color: "rgba(255,255,255,0.7)", fontWeight: "700", letterSpacing: 1 }}>
+                REFERRAL EARNINGS
               </Text>
-              <Text
-                style={{
-                  fontSize: 13,
-                  color: "rgba(255,255,255,0.85)",
-                  lineHeight: 20,
-                }}
-              >
-                Earn ₹100 wallet credit for every successful referral!
+              <Text style={{ fontSize: 34, fontWeight: "900", color: "#FFFFFF", marginTop: 4 }}>
+                ₹{totalReferralEarned.toFixed(0)}
               </Text>
-              <View
-                style={{
-                  marginTop: 12,
-                  backgroundColor: "rgba(255,255,255,0.15)",
-                  borderRadius: 10,
-                  paddingHorizontal: 14,
-                  paddingVertical: 8,
-                  alignSelf: "flex-start",
-                  flexDirection: "row",
-                  alignItems: "center",
-                  gap: 8,
-                }}
-              >
-                <Icon name="tag" size={14} color="#FFFFFF" />
-                <Text
-                  style={{
-                    fontSize: 13,
-                    fontWeight: "800",
-                    color: "#FFFFFF",
-                  }}
-                >
-                  Your Code: ARJUN100
-                </Text>
+
+              <View style={{ flexDirection: "row", gap: 12, marginTop: 14 }}>
+                <View style={{ flex: 1, backgroundColor: "rgba(255,255,255,0.08)", borderRadius: 12, padding: 10 }}>
+                  <Text style={{ fontSize: 11, color: "rgba(255,255,255,0.6)" }}>Total Invites</Text>
+                  <Text style={{ fontSize: 18, fontWeight: "800", color: "#FFFFFF", marginTop: 2 }}>
+                    {referralCount}
+                  </Text>
+                </View>
+                <View style={{ flex: 1, backgroundColor: "rgba(255,255,255,0.08)", borderRadius: 12, padding: 10 }}>
+                  <Text style={{ fontSize: 11, color: "rgba(255,255,255,0.6)" }}>Pending</Text>
+                  <Text style={{ fontSize: 18, fontWeight: "800", color: "#FCD34D", marginTop: 2 }}>
+                    {pendingReferrals}
+                  </Text>
+                  {totalReferralPending > 0 && (
+                    <Text style={{ fontSize: 10, color: "rgba(255,255,255,0.5)", marginTop: 2 }}>
+                      ₹{totalReferralPending.toFixed(0)} on hold
+                    </Text>
+                  )}
+                </View>
               </View>
             </View>
-            <Icon
-              name="chevron-right"
-              size={24}
-              color="rgba(255,255,255,0.6)"
-            />
+
+            {/* Referrals list */}
+            <View
+              style={{
+                backgroundColor: "#FFFFFF",
+                borderRadius: 18,
+                overflow: "hidden",
+                shadowColor: "#000",
+                shadowOffset: { width: 0, height: 2 },
+                shadowOpacity: 0.05,
+                shadowRadius: 8,
+                elevation: 3,
+              }}
+            >
+              <View
+                style={{
+                  padding: 18,
+                  flexDirection: "row",
+                  justifyContent: "space-between",
+                  alignItems: "center",
+                  borderBottomWidth: 1,
+                  borderBottomColor: "#F3F8EF",
+                }}
+              >
+                <Text style={{ fontSize: 16, fontWeight: "800", color: "#1F2937" }}>
+                  Your Referrals
+                </Text>
+                <Text style={{ fontSize: 12, color: "#6B7280" }}>
+                  {referralCount} total
+                </Text>
+              </View>
+
+              {referrals.length === 0 ? (
+                <View style={{ padding: 40, alignItems: "center", justifyContent: "center" }}>
+                  <Icon name="users" size={40} color="#D1D5DB" />
+                  <Text style={{ marginTop: 8, color: "#6B7280", fontSize: 13 }}>
+                    No referrals yet
+                  </Text>
+                  <Text style={{ marginTop: 4, color: "#9CA3AF", fontSize: 11, textAlign: "center" }}>
+                    Invite friends and earn rewards when they complete their first booking.
+                  </Text>
+                </View>
+              ) : (
+                referrals.map((r) => <ReferralRow key={r.id} ref={r} />)
+              )}
+            </View>
           </View>
-        </TouchableOpacity> */}
+        )}
 
         <View style={{ height: 24 }} />
       </ScrollView>
